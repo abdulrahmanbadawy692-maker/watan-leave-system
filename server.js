@@ -365,9 +365,10 @@ app.get('/dashboard', requireAuth, (req, res) => {
         <div><label class="label" data-en="Leave Type" data-ar="&#1606;&#1608;&#1593; &#1575;&#1604;&#1573;&#1580;&#1575;&#1586;&#1577;">Leave Type</label>
           <select id="leaveType" class="input"><option>Vacation</option><option>Sick</option><option>Personal</option><option>Emergency</option></select></div>
         <div></div>
-        <div><label class="label" data-en="Start Date" data-ar="&#1605;&#1606; &#1578;&#1575;&#1585;&#1610;&#1582;">Start Date</label><input type="date" id="startDate" class="input"></div>
-        <div><label class="label" data-en="End Date" data-ar="&#1573;&#1604;&#1609; &#1578;&#1575;&#1585;&#1610;&#1582;">End Date</label><input type="date" id="endDate" class="input"></div>
+        <div><label class="label" data-en="Start Date" data-ar="&#1605;&#1606; &#1578;&#1575;&#1585;&#1610;&#1582;">Start Date</label><input type="date" id="startDate" class="input" onchange="onDateChange()"></div>
+        <div><label class="label" data-en="End Date" data-ar="&#1573;&#1604;&#1609; &#1578;&#1575;&#1585;&#1610;&#1582;">End Date</label><input type="date" id="endDate" class="input" onchange="onDateChange()"></div>
       </div>
+      <div id="daysInfo" style="display:none;margin-top:10px;padding:10px 14px;border-radius:8px;font-size:13px;"></div>
       <div style="margin-top:14px;"><label class="label" data-en="Reason (optional)" data-ar="&#1575;&#1604;&#1587;&#1576;&#1576; (&#1575;&#1582;&#1578;&#1610;&#1575;&#1585;&#1610;)">Reason (optional)</label><textarea id="reason" class="input" rows="2" style="resize:vertical;" placeholder="Why do you need this leave?"></textarea></div>
       <button onclick="submitLeave()" class="btn" style="margin-top:14px;" data-en="Submit Request" data-ar="&#1573;&#1585;&#1587;&#1575;&#1604; &#1575;&#1604;&#1591;&#1604;&#1576;">&#128228; Submit Request</button>
     </div>
@@ -386,6 +387,31 @@ app.get('/dashboard', requireAuth, (req, res) => {
   </div>
   <div class="footer">&copy; ${new Date().getFullYear()} Watan First Digital.</div>
   <script>
+  (function(){
+    var today=new Date();var y=today.getFullYear(),m=String(today.getMonth()+1).padStart(2,'0'),d=String(today.getDate()).padStart(2,'0');
+    var todayStr=y+'-'+m+'-'+d;
+    var tomorrow=new Date(today);tomorrow.setDate(tomorrow.getDate()+1);
+    var ty=tomorrow.getFullYear(),tm=String(tomorrow.getMonth()+1).padStart(2,'0'),td=String(tomorrow.getDate()).padStart(2,'0');
+    var tomorrowStr=ty+'-'+tm+'-'+td;
+    var s=document.getElementById('startDate'),e=document.getElementById('endDate');
+    s.min=todayStr;e.min=todayStr;s.value=todayStr;e.value=tomorrowStr;
+    onDateChange();
+  })();
+  function onDateChange(){
+    var s=document.getElementById('startDate').value,e=document.getElementById('endDate').value,info=document.getElementById('daysInfo');
+    if(!s||!e){info.style.display='none';return;}
+    var sd=new Date(s),ed=new Date(e),today=new Date();today.setHours(0,0,0,0);
+    if(sd<today){info.style.display='block';info.style.background='rgba(220,53,69,0.1)';info.style.color='#ff6b7a';info.innerHTML='&#9888; This start date has already passed! Please choose a future date.';return;}
+    if(ed<sd){info.style.display='block';info.style.background='rgba(220,53,69,0.1)';info.style.color='#ff6b7a';info.innerHTML='&#9888; End date must be after start date.';return;}
+    var days=Math.ceil((ed-sd)/(1000*60*60*24))+1;
+    var weekendDays=0;var cur=new Date(sd);
+    while(cur<=ed){var dow=cur.getDay();if(dow===5||dow===6)weekendDays++;cur.setDate(cur.getDate()+1);}
+    var workDays=days-weekendDays;
+    var msg='&#128197; <strong>'+days+' day'+(days>1?'s':'')+'</strong> total';
+    if(weekendDays>0){msg+=' &mdash; includes <strong>'+weekendDays+'</strong> weekend day'+(weekendDays>1?'s':'')+' (Fri/Sat)';}
+    msg+=' &mdash; <strong>'+workDays+'</strong> working day'+(workDays>1?'s':'');
+    info.style.display='block';info.style.background='rgba(77,166,255,0.08)';info.style.color='#4da6ff';info.innerHTML=msg;
+  }
   async function submitLeave(){
     var type=document.getElementById('leaveType').value;
     var start=document.getElementById('startDate').value;
@@ -394,6 +420,8 @@ app.get('/dashboard', requireAuth, (req, res) => {
     var msg=document.getElementById('reqMsg');
     msg.style.display='none';
     if(!start||!end){msg.style.display='block';msg.style.background='rgba(220,53,69,0.1)';msg.style.color='#ff6b7a';msg.textContent='Please select start and end dates.';return;}
+    var today=new Date();today.setHours(0,0,0,0);
+    if(new Date(start)<today){msg.style.display='block';msg.style.background='rgba(220,53,69,0.1)';msg.style.color='#ff6b7a';msg.textContent='Start date has already passed! Choose a future date.';return;}
     if(new Date(end)<new Date(start)){msg.style.display='block';msg.style.background='rgba(220,53,69,0.1)';msg.style.color='#ff6b7a';msg.textContent='End date must be after start date.';return;}
     try{
       var r=await fetch('/api/leave/request',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({type:type,start_date:start,end_date:end,reason:reason})});
@@ -415,6 +443,8 @@ app.post('/api/leave/request', requireAuth, (req, res) => {
     if (!validTypes.includes(type)) return res.status(400).json({success:false,message:'Invalid leave type.'});
 
     const start = new Date(start_date), end = new Date(end_date);
+    const today = new Date(); today.setHours(0,0,0,0);
+    if (start < today) return res.status(400).json({success:false,message:'Start date has already passed.'});
     if (end < start) return res.status(400).json({success:false,message:'End date must be after start date.'});
     const days = Math.ceil((end - start) / (1000*60*60*24)) + 1;
     if (days > 30) return res.status(400).json({success:false,message:'Maximum 30 days per request.'});
