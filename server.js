@@ -19,6 +19,7 @@ const PORT = process.env.PORT || 3000;
 const SESSION_SECRET = 'wfd_leave_s3cr3t_2026_x7m9k2';
 const BREVO_API_KEY = process.env.BREVO_API_KEY || '';
 const BREVO_SENDER = { name: 'Watan First Digital', email: 'abdulrahmanbadawy692@gmail.com' };
+const GEMINI_API_KEY = process.env.GEMINI_API_KEY || '';
 const SUPABASE_URL = process.env.SUPABASE_URL || '';
 const SUPABASE_KEY = process.env.SUPABASE_KEY || '';
 
@@ -122,6 +123,23 @@ function darkModeScript() {
 function langToggleBtn() { return `<button onclick="toggleLang()" style="padding:8px 14px;border-radius:8px;border:1px solid rgba(77,166,255,0.3);background:rgba(77,166,255,0.08);color:#4da6ff;cursor:pointer;font-size:13px;font-weight:600;font-family:inherit;">AR/EN</button>`; }
 function darkToggleBtn() { return `<button onclick="toggleDark()" style="padding:8px;border-radius:8px;border:1px solid rgba(77,166,255,0.3);background:rgba(77,166,255,0.08);cursor:pointer;font-size:16px;line-height:1;">&#127769;</button>`; }
 
+function accessibilityHTML() {
+  return `<div style="position:fixed;bottom:20px;right:20px;z-index:999;display:flex;flex-direction:column;gap:6px;">
+    <button onclick="toggleHighContrast()" title="High Contrast" style="width:40px;height:40px;border-radius:50%;border:2px solid #ffc107;background:rgba(255,193,7,0.15);color:#ffc107;cursor:pointer;font-size:16px;font-weight:700;">HC</button>
+    <button onclick="changeFontSize(1)" title="Bigger Font" style="width:40px;height:40px;border-radius:50%;border:2px solid #4da6ff;background:rgba(77,166,255,0.15);color:#4da6ff;cursor:pointer;font-size:18px;font-weight:700;">A+</button>
+    <button onclick="changeFontSize(-1)" title="Smaller Font" style="width:40px;height:40px;border-radius:50%;border:2px solid #4da6ff;background:rgba(77,166,255,0.15);color:#4da6ff;cursor:pointer;font-size:14px;font-weight:700;">A-</button>
+  </div>`;
+}
+function accessibilityJS() {
+  return `<script>
+  var wfdFontStep=parseInt(localStorage.getItem('wfd_font_step')||'0');
+  var wfdHC=localStorage.getItem('wfd_hc')==='true';
+  function changeFontSize(dir){wfdFontStep=Math.max(-2,Math.min(4,wfdFontStep+dir));localStorage.setItem('wfd_font_step',wfdFontStep);document.documentElement.style.fontSize=(100+wfdFontStep*12)+'%';}
+  function toggleHighContrast(){wfdHC=!wfdHC;localStorage.setItem('wfd_hc',wfdHC);document.body.classList.toggle('high-contrast',wfdHC);}
+  document.addEventListener('DOMContentLoaded',function(){if(wfdFontStep!==0)document.documentElement.style.fontSize=(100+wfdFontStep*12)+'%';if(wfdHC)document.body.classList.add('high-contrast');});
+  </script>`;
+}
+
 function pageHead(title) {
   return `<!DOCTYPE html><html lang="en" dir="ltr"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
   <title>${title} | Watan First Digital</title>
@@ -173,6 +191,20 @@ function pageHead(title) {
     .page-title{font-size:24px;margin-bottom:20px;} .page-title span{color:#4da6ff;}
     .footer{text-align:center;padding:30px;color:#4a6a8a;font-size:12px;}
     select.input{appearance:auto;}
+    body.high-contrast{background:#000!important;color:#fff!important;}
+    body.high-contrast .card{background:#111!important;border-color:#ffc107!important;}
+    body.high-contrast .header{background:#000!important;border-bottom-color:#ffc107!important;}
+    body.high-contrast .input{background:#111!important;color:#fff!important;border-color:#ffc107!important;}
+    body.high-contrast .stat-card{background:#111!important;border-color:#ffc107!important;}
+    body.high-contrast .label{color:#ffc107!important;}
+    body.high-contrast th{color:#ffc107!important;}
+    body.high-contrast td{color:#fff!important;border-top-color:#333!important;}
+    body.high-contrast .badge{font-weight:900!important;}
+    body.high-contrast a{color:#ffc107!important;}
+    body.high-contrast .btn{border:2px solid #ffc107!important;}
+    body.high-contrast .header h1,body.high-contrast .header h1 span{color:#ffc107!important;}
+    body.high-contrast .nav a,body.high-contrast .nav button{border-color:#ffc107!important;color:#ffc107!important;}
+    body.high-contrast thead{background:rgba(255,193,7,0.15)!important;}
     @media(max-width:600px){.container{padding:12px;}.card{padding:16px;}.header{padding:10px 14px;}}
   </style>`;
 }
@@ -423,6 +455,7 @@ app.get('/dashboard', requireAuth, (req, res) => {
       <a href="/logout" style="background:rgba(220,53,69,0.15);color:#ff6b7a;border-color:rgba(220,53,69,0.3);" data-en="Logout" data-ar="&#1582;&#1585;&#1608;&#1580;">Logout</a>
     </div>
   </div>
+  ${accessibilityHTML()}${accessibilityJS()}
   <div class="container">
     <p style="margin-bottom:20px;font-size:16px;">Welcome, <strong>${escapeHtml(user.full_name)}</strong> &mdash; ${escapeHtml(user.department)}</p>
 
@@ -460,7 +493,13 @@ app.get('/dashboard', requireAuth, (req, res) => {
       </div>
       <div id="daysInfo" style="display:none;margin-top:10px;padding:10px 14px;border-radius:8px;font-size:13px;"></div>
       <div style="margin-top:14px;"><label class="label" data-en="Reason (optional)" data-ar="&#1575;&#1604;&#1587;&#1576;&#1576; (&#1575;&#1582;&#1578;&#1610;&#1575;&#1585;&#1610;)">Reason (optional)</label><textarea id="reason" class="input" rows="2" style="resize:vertical;" placeholder="Why do you need this leave?"></textarea></div>
-      <button onclick="submitLeave()" class="btn" style="margin-top:14px;" data-en="Submit Request" data-ar="&#1573;&#1585;&#1587;&#1575;&#1604; &#1575;&#1604;&#1591;&#1604;&#1576;">&#128228; Submit Request</button>
+      <div style="display:flex;gap:8px;margin-top:14px;flex-wrap:wrap;">
+        <button onclick="submitLeave()" class="btn" data-en="Submit Request" data-ar="&#1573;&#1585;&#1587;&#1575;&#1604; &#1575;&#1604;&#1591;&#1604;&#1576;">&#128228; Submit Request</button>
+        <button onclick="getAiSuggestions()" class="btn" style="background:linear-gradient(135deg,#8b5cf6,#a78bfa);" data-en="&#129302; AI Suggestions" data-ar="&#129302; &#1575;&#1602;&#1578;&#1585;&#1575;&#1581;&#1575;&#1578; &#1584;&#1603;&#1610;&#1577;">&#129302; AI Suggestions</button>
+        <button onclick="checkConflicts()" class="btn btn-outline" data-en="&#128269; Check Conflicts" data-ar="&#128269; &#1601;&#1581;&#1589; &#1575;&#1604;&#1578;&#1593;&#1575;&#1585;&#1590;">&#128269; Check Conflicts</button>
+      </div>
+      <div id="aiSuggestBox" style="display:none;margin-top:12px;padding:14px;background:rgba(139,92,246,0.08);border:1px solid rgba(139,92,246,0.2);border-radius:10px;font-size:13px;line-height:1.6;white-space:pre-wrap;"></div>
+      <div id="conflictBox" style="display:none;margin-top:12px;padding:14px;border-radius:10px;font-size:13px;line-height:1.6;"></div>
     </div>
 
     <!-- My Leave History -->
@@ -561,6 +600,28 @@ app.get('/dashboard', requireAuth, (req, res) => {
         setTimeout(function(){location.reload();},1500);}
       else{msg.style.display='block';msg.style.background='rgba(220,53,69,0.1)';msg.style.color='#ff6b7a';msg.textContent=d.message;}
     }catch(e){msg.style.display='block';msg.style.background='rgba(220,53,69,0.1)';msg.style.color='#ff6b7a';msg.textContent='Network error.';}
+  }
+  async function getAiSuggestions(){
+    var box=document.getElementById('aiSuggestBox');
+    box.style.display='block';box.innerHTML='<span style="color:#a78bfa;">&#129302; Loading AI suggestions...</span>';
+    try{
+      var s=getDropDateStr('s'),e=getDropDateStr('e');
+      var r=await fetch('/api/ai/smart-suggest?start='+s+'&end='+e+'&lang='+wfdLang);
+      var d=await r.json();
+      if(d.success){box.innerHTML=d.suggestions;}
+      else{box.innerHTML='<span style="color:#ff6b7a;">'+d.message+'</span>';}
+    }catch(x){box.innerHTML='<span style="color:#ff6b7a;">Error loading suggestions.</span>';}
+  }
+  async function checkConflicts(){
+    var box=document.getElementById('conflictBox');
+    box.style.display='block';box.innerHTML='<span style="color:#4da6ff;">&#128269; Checking conflicts...</span>';
+    try{
+      var s=getDropDateStr('s'),e=getDropDateStr('e');
+      var r=await fetch('/api/ai/conflict-check?start='+s+'&end='+e+'&dept=${encodeURIComponent(user.department)}&lang='+wfdLang);
+      var d=await r.json();
+      if(d.hasConflict){box.style.background='rgba(255,193,7,0.1)';box.style.border='1px solid rgba(255,193,7,0.3)';box.innerHTML=d.message;}
+      else{box.style.background='rgba(40,167,69,0.1)';box.style.border='1px solid rgba(40,167,69,0.3)';box.innerHTML='&#9989; '+d.message;}
+    }catch(x){box.innerHTML='<span style="color:#ff6b7a;">Error checking conflicts.</span>';}
   }
   </script></body></html>`);
 });
@@ -678,6 +739,7 @@ app.get('/admin/dashboard', requireAdmin, (req, res) => {
       <a href="/admin/logout" style="background:rgba(220,53,69,0.15);color:#ff6b7a;border-color:rgba(220,53,69,0.3);" data-en="Logout" data-ar="&#1582;&#1585;&#1608;&#1580;">Logout</a>
     </div>
   </div>
+  ${accessibilityHTML()}${accessibilityJS()}
   <div class="container">
     <!-- Stats -->
     <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:20px;">
@@ -699,6 +761,18 @@ app.get('/admin/dashboard', requireAdmin, (req, res) => {
           <tbody>${leaveRows}</tbody>
         </table>
       </div>`}
+    </div>
+
+    <!-- AI Leave Report -->
+    <div class="card" style="border-left:4px solid #8b5cf6;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px;">
+        <h2 style="font-size:16px;" data-en="AI Leave Report" data-ar="&#1578;&#1602;&#1585;&#1610;&#1585; &#1575;&#1604;&#1573;&#1580;&#1575;&#1586;&#1575;&#1578; &#1575;&#1604;&#1584;&#1603;&#1610;">&#129302; AI Leave Report</h2>
+        <div style="display:flex;gap:6px;">
+          <button onclick="generateAiReport()" class="btn" style="padding:6px 14px;font-size:12px;background:linear-gradient(135deg,#8b5cf6,#a78bfa);" data-en="&#9889; Generate" data-ar="&#9889; &#1578;&#1608;&#1604;&#1610;&#1583;">&#9889; Generate</button>
+          <button onclick="document.getElementById('aiReportBox').style.display=document.getElementById('aiReportBox').style.display==='none'?'block':'none'" class="btn btn-outline" style="padding:6px 14px;font-size:12px;" data-en="&#128065; Show/Hide" data-ar="&#128065; &#1573;&#1592;&#1607;&#1575;&#1585;/&#1573;&#1582;&#1601;&#1575;&#1569;">&#128065; Show/Hide</button>
+        </div>
+      </div>
+      <div id="aiReportBox" style="display:none;padding:14px;background:rgba(139,92,246,0.06);border:1px solid rgba(139,92,246,0.15);border-radius:10px;font-size:13px;line-height:1.7;white-space:pre-wrap;"></div>
     </div>
 
     <!-- Employee Balances -->
@@ -725,6 +799,16 @@ app.get('/admin/dashboard', requireAdmin, (req, res) => {
       if(d.success){location.reload();}
       else{alert(d.message||'Error');}
     }catch(e){alert('Network error.');}
+  }
+  async function generateAiReport(){
+    var box=document.getElementById('aiReportBox');
+    box.style.display='block';box.innerHTML='<span style="color:#a78bfa;">&#129302; Generating AI report... please wait...</span>';
+    try{
+      var r=await fetch('/api/ai/leave-report?lang='+wfdLang);
+      var d=await r.json();
+      if(d.success){box.innerHTML=d.report;}
+      else{box.innerHTML='<span style="color:#ff6b7a;">'+d.message+'</span>';}
+    }catch(x){box.innerHTML='<span style="color:#ff6b7a;">Error generating report.</span>';}
   }
   </script></body></html>`);
 });
@@ -814,6 +898,99 @@ app.post('/api/leave/decide', requireAdmin, async (req, res) => {
     console.log('[LEAVE]', newStatus, ':', leave.user_name, leave.type, leave.days, 'days');
     res.json({success:true});
   } catch(e) { console.error('[ERROR] Leave decide:', e.message); res.status(500).json({success:false,message:'Server error.'}); }
+});
+
+// ── AI HELPER ──────────────────────────────────────────────
+async function callGemini(prompt) {
+  if (!GEMINI_API_KEY) return null;
+  const models = ['gemini-2.0-flash','gemini-1.5-flash'];
+  for (const model of models) {
+    try {
+      const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent?key=' + GEMINI_API_KEY, {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{maxOutputTokens:1500,temperature:0.7}})
+      });
+      if (!r.ok) continue;
+      const d = await r.json();
+      const text = d?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (text) return text;
+    } catch(e) { console.error('[AI] Error:', model, e.message); }
+  }
+  return null;
+}
+
+// ── AI ENDPOINTS ───────────────────────────────────────────
+
+// AI 1: Leave Report for HR
+app.get('/api/ai/leave-report', requireAdmin, async (req, res) => {
+  try {
+    const allLeaves = dbAll('SELECT * FROM leave_requests ORDER BY created_at DESC');
+    const employees = dbAll('SELECT * FROM users WHERE is_admin=0');
+    if (allLeaves.length === 0) return res.json({success:true,report:'No leave data to analyze yet.'});
+
+    const summary = allLeaves.map(l => l.user_name + '|' + l.department + '|' + l.type + '|' + l.start_date + '|' + l.end_date + '|' + l.days + '|' + l.status).join('\n');
+    const empSummary = employees.map(e => e.full_name + '|' + e.department + '|V:' + (e.leave_vacation-e.used_vacation) + '/' + e.leave_vacation + '|S:' + (e.leave_sick-e.used_sick) + '/' + e.leave_sick).join('\n');
+
+    const lang = req.query.lang || 'en';
+    const prompt = lang === 'ar' ?
+      'أنت محلل موارد بشرية. حلل بيانات الإجازات التالية وقدم تقريراً مختصراً باللغة العربية مع إيموجي:\n\n📊 ملخص عام\n📈 الاتجاهات والأنماط\n⚠️ تنبيهات ومخاطر\n💡 توصيات\n\nبيانات الإجازات:\n' + summary + '\n\nبيانات الموظفين:\n' + empSummary :
+      'You are an HR analyst. Analyze this leave data and provide a brief report with emoji:\n\n📊 Overview Summary\n📈 Trends & Patterns\n⚠️ Alerts & Risks\n💡 Recommendations\n\nLeave data (name|dept|type|start|end|days|status):\n' + summary + '\n\nEmployee data (name|dept|vacation|sick):\n' + empSummary;
+
+    const report = await callGemini(prompt);
+    if (!report) return res.status(503).json({success:false,message:'AI is temporarily unavailable.'});
+    res.json({success:true, report});
+  } catch(e) { console.error('[AI] Report error:', e.message); res.status(500).json({success:false,message:'Error generating report.'}); }
+});
+
+// AI 2: Smart Suggestions for Employee
+app.get('/api/ai/smart-suggest', requireAuth, async (req, res) => {
+  try {
+    const { start, end } = req.query;
+    if (!start || !end) return res.status(400).json({success:false,message:'Dates required.'});
+    const user = dbGet('SELECT * FROM users WHERE id=?', [req.session.user.id]);
+    if (!user) return res.status(401).json({success:false,message:'User not found.'});
+
+    const balances = 'Vacation:' + (user.leave_vacation-user.used_vacation) + ' Sick:' + (user.leave_sick-user.used_sick) + ' Personal:' + (user.leave_personal-user.used_personal) + ' Emergency:' + (user.leave_emergency-user.used_emergency);
+
+    const lang = req.query.lang || 'en';
+    const prompt = lang === 'ar' ?
+      'أنت مساعد ذكي للإجازات. الموظف يريد إجازة من ' + start + ' إلى ' + end + '.\nأرصدته: ' + balances + '\nعطلة نهاية الأسبوع: الجمعة والسبت.\n\nقدم 2-3 اقتراحات ذكية مختصرة مع إيموجي:\n💡 اقتراح لتوفير أيام الإجازة\n📅 أفضل توقيت\n⚡ نصيحة سريعة' :
+      'You are a smart leave assistant. Employee wants leave from ' + start + ' to ' + end + '.\nBalances: ' + balances + '\nWeekend: Friday & Saturday (Saudi).\n\nGive 2-3 brief smart suggestions with emoji:\n💡 How to save leave days\n📅 Best timing tip\n⚡ Quick advice';
+
+    const suggestions = await callGemini(prompt);
+    if (!suggestions) return res.status(503).json({success:false,message:'AI is temporarily unavailable.'});
+    res.json({success:true, suggestions});
+  } catch(e) { console.error('[AI] Suggest error:', e.message); res.status(500).json({success:false,message:'Error generating suggestions.'}); }
+});
+
+// AI 3: Conflict Detection
+app.get('/api/ai/conflict-check', requireAuth, async (req, res) => {
+  try {
+    const { start, end, dept } = req.query;
+    if (!start || !end || !dept) return res.status(400).json({success:false,message:'Dates and department required.'});
+
+    const conflicts = dbAll("SELECT user_name,type,start_date,end_date,days FROM leave_requests WHERE department=? AND status IN ('Approved','Pending') AND start_date<=? AND end_date>=?", [dept, end, start]);
+
+    if (conflicts.length === 0) {
+      return res.json({success:true, hasConflict:false, message:'No conflicts found. No one from your department is off during these dates.'});
+    }
+
+    const conflictList = conflicts.map(c => c.user_name + ' (' + c.type + ': ' + c.start_date + ' to ' + c.end_date + ')').join(', ');
+    const deptEmployees = dbAll('SELECT id FROM users WHERE department=? AND is_admin=0', [dept]).length;
+    const offCount = conflicts.length;
+
+    const lang = req.query.lang || 'en';
+    var warning = '';
+    if (lang === 'ar') {
+      warning = '⚠️ تنبيه: ' + offCount + ' من ' + deptEmployees + ' موظفين في قسم ' + dept + ' في إجازة خلال هذه الفترة: ' + conflictList;
+      if (offCount >= deptEmployees - 1) warning += '\n🔴 تحذير: قد لا يتبقى أحد في القسم!';
+    } else {
+      warning = '⚠️ Alert: ' + offCount + ' of ' + deptEmployees + ' employees in ' + dept + ' are off during these dates: ' + conflictList;
+      if (offCount >= deptEmployees - 1) warning += '\n🔴 Warning: Department may have no one left!';
+    }
+
+    res.json({success:true, hasConflict:true, message:warning, conflicts:conflicts});
+  } catch(e) { console.error('[AI] Conflict error:', e.message); res.status(500).json({success:false,message:'Error checking conflicts.'}); }
 });
 
 // ── 404 ────────────────────────────────────────────────────
