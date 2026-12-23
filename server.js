@@ -397,6 +397,7 @@ app.get('/dashboard', requireAuth, (req, res) => {
     <h1 data-en="Leave System" data-ar="&#1606;&#1592;&#1575;&#1605; &#1575;&#1604;&#1573;&#1580;&#1575;&#1586;&#1575;&#1578;">&#127958; Leave <span>System</span></h1>
     <div class="nav">
       <a href="/dashboard" data-en="Dashboard" data-ar="&#1604;&#1608;&#1581;&#1577; &#1575;&#1604;&#1578;&#1581;&#1603;&#1605;">Dashboard</a>
+      <a href="https://watan-feedback.onrender.com" target="_blank" style="background:rgba(40,167,69,0.12);border-color:rgba(40,167,69,0.3);color:#4ade80;" data-en="&#128172; Feedback System" data-ar="&#128172; &#1606;&#1592;&#1575;&#1605; &#1575;&#1604;&#1578;&#1602;&#1610;&#1610;&#1605;">&#128172; Feedback System</a>
       ${langToggleBtn()} ${darkToggleBtn()}
       <a href="/logout" style="background:rgba(220,53,69,0.15);color:#ff6b7a;border-color:rgba(220,53,69,0.3);" data-en="Logout" data-ar="&#1582;&#1585;&#1608;&#1580;">Logout</a>
     </div>
