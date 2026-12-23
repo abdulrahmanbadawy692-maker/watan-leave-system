@@ -80,6 +80,12 @@ function langToggleScript() {
       var val=l==='ar'?(el.getAttribute('data-ar')||el.getAttribute('data-en')):el.getAttribute('data-en');
       el.innerHTML=val;
     });
+    if(typeof fillMonths==='function'){
+      var sm=document.getElementById('sMonth'),em=document.getElementById('eMonth');
+      if(sm){var sv=sm.value;fillMonths(sm,parseInt(sv));}
+      if(em){var ev=em.value;fillMonths(em,parseInt(ev));}
+      if(typeof onDateChange==='function')onDateChange();
+    }
   }
   function toggleLang(){applyLang(wfdLang==='en'?'ar':'en');}
   document.addEventListener('DOMContentLoaded',function(){applyLang(wfdLang);});
@@ -412,7 +418,7 @@ app.get('/dashboard', requireAuth, (req, res) => {
       <div id="reqMsg" style="display:none;padding:10px;border-radius:8px;font-size:13px;margin-bottom:14px;"></div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px;">
         <div><label class="label" data-en="Leave Type" data-ar="&#1606;&#1608;&#1593; &#1575;&#1604;&#1573;&#1580;&#1575;&#1586;&#1577;">Leave Type</label>
-          <select id="leaveType" class="input"><option>Vacation</option><option>Sick</option><option>Personal</option><option>Emergency</option></select></div>
+          <select id="leaveType" class="input"><option value="Vacation" data-en="Vacation" data-ar="&#1573;&#1580;&#1575;&#1586;&#1577; &#1593;&#1575;&#1583;&#1610;&#1577;">Vacation</option><option value="Sick" data-en="Sick" data-ar="&#1573;&#1580;&#1575;&#1586;&#1577; &#1605;&#1585;&#1590;&#1610;&#1577;">Sick</option><option value="Personal" data-en="Personal" data-ar="&#1573;&#1580;&#1575;&#1586;&#1577; &#1588;&#1582;&#1589;&#1610;&#1577;">Personal</option><option value="Emergency" data-en="Emergency" data-ar="&#1573;&#1580;&#1575;&#1586;&#1577; &#1591;&#1575;&#1585;&#1574;&#1577;">Emergency</option></select></div>
         <div></div>
         <div><label class="label" data-en="Start Date" data-ar="&#1605;&#1606; &#1578;&#1575;&#1585;&#1610;&#1582;">Start Date</label>
           <div style="display:flex;gap:6px;">
@@ -446,12 +452,14 @@ app.get('/dashboard', requireAuth, (req, res) => {
   </div>
   <div class="footer">&copy; ${new Date().getFullYear()} Watan First Digital.</div>
   <script>
-  var monthNames=['January','February','March','April','May','June','July','August','September','October','November','December'];
+  var monthNamesEn=['January','February','March','April','May','June','July','August','September','October','November','December'];
+  var monthNamesAr=['&#1610;&#1606;&#1575;&#1610;&#1585;','&#1601;&#1576;&#1585;&#1575;&#1610;&#1585;','&#1605;&#1575;&#1585;&#1587;','&#1571;&#1576;&#1585;&#1610;&#1604;','&#1605;&#1575;&#1610;&#1608;','&#1610;&#1608;&#1606;&#1610;&#1608;','&#1610;&#1608;&#1604;&#1610;&#1608;','&#1571;&#1594;&#1587;&#1591;&#1587;','&#1587;&#1576;&#1578;&#1605;&#1576;&#1585;','&#1571;&#1603;&#1578;&#1608;&#1576;&#1585;','&#1606;&#1608;&#1601;&#1605;&#1576;&#1585;','&#1583;&#1610;&#1587;&#1605;&#1576;&#1585;'];
+  function getMonthNames(){return wfdLang==='ar'?monthNamesAr:monthNamesEn;}
   function fillDays(sel,max,selected){
     sel.innerHTML='';for(var i=1;i<=max;i++){var o=document.createElement('option');o.value=i;o.textContent=i;if(i===selected)o.selected=true;sel.appendChild(o);}
   }
   function fillMonths(sel,selected){
-    sel.innerHTML='';for(var i=0;i<12;i++){var o=document.createElement('option');o.value=i;o.textContent=monthNames[i];if(i===selected)o.selected=true;sel.appendChild(o);}
+    var names=getMonthNames();sel.innerHTML='';for(var i=0;i<12;i++){var o=document.createElement('option');o.value=i;o.innerHTML=names[i];if(i===selected)o.selected=true;sel.appendChild(o);}
   }
   function fillYears(sel,selected){
     sel.innerHTML='';var cy=new Date().getFullYear();
@@ -493,15 +501,22 @@ app.get('/dashboard', requireAuth, (req, res) => {
     updateDays('s');updateDays('e');
     var sd=getDropDate('s'),ed=getDropDate('e'),info=document.getElementById('daysInfo');
     var today=new Date();today.setHours(0,0,0,0);sd.setHours(0,0,0,0);ed.setHours(0,0,0,0);
-    if(sd<today){info.style.display='block';info.style.background='rgba(220,53,69,0.1)';info.style.color='#ff6b7a';info.innerHTML='&#9888; This start date has already passed! Please choose a future date.';return;}
-    if(ed<sd){info.style.display='block';info.style.background='rgba(220,53,69,0.1)';info.style.color='#ff6b7a';info.innerHTML='&#9888; End date must be after start date.';return;}
+    if(sd<today){info.style.display='block';info.style.background='rgba(220,53,69,0.1)';info.style.color='#ff6b7a';info.innerHTML=wfdLang==='ar'?'&#9888; &#1607;&#1584;&#1575; &#1575;&#1604;&#1578;&#1575;&#1585;&#1610;&#1582; &#1602;&#1583; &#1605;&#1590;&#1609;! &#1575;&#1582;&#1578;&#1585; &#1578;&#1575;&#1585;&#1610;&#1582; &#1605;&#1587;&#1578;&#1602;&#1576;&#1604;&#1610;.':'&#9888; This start date has already passed! Please choose a future date.';return;}
+    if(ed<sd){info.style.display='block';info.style.background='rgba(220,53,69,0.1)';info.style.color='#ff6b7a';info.innerHTML=wfdLang==='ar'?'&#9888; &#1578;&#1575;&#1585;&#1610;&#1582; &#1575;&#1604;&#1575;&#1606;&#1578;&#1607;&#1575;&#1569; &#1610;&#1580;&#1576; &#1571;&#1606; &#1610;&#1603;&#1608;&#1606; &#1576;&#1593;&#1583; &#1578;&#1575;&#1585;&#1610;&#1582; &#1575;&#1604;&#1576;&#1583;&#1575;&#1610;&#1577;.':'&#9888; End date must be after start date.';return;}
     var days=Math.ceil((ed-sd)/(1000*60*60*24))+1;
     var weekendDays=0;var cur=new Date(sd);
     while(cur<=ed){var dow=cur.getDay();if(dow===5||dow===6)weekendDays++;cur.setDate(cur.getDate()+1);}
     var workDays=days-weekendDays;
-    var msg='&#128197; <strong>'+days+' day'+(days>1?'s':'')+'</strong> total';
-    if(weekendDays>0){msg+=' &mdash; includes <strong>'+weekendDays+'</strong> weekend day'+(weekendDays>1?'s':'')+' (Fri/Sat)';}
-    msg+=' &mdash; <strong>'+workDays+'</strong> working day'+(workDays>1?'s':'');
+    var msg='';
+    if(wfdLang==='ar'){
+      msg='&#128197; <strong>'+days+'</strong> &#1610;&#1608;&#1605; &#1573;&#1580;&#1605;&#1575;&#1604;&#1610;';
+      if(weekendDays>0){msg+=' &mdash; &#1610;&#1588;&#1605;&#1604; <strong>'+weekendDays+'</strong> &#1610;&#1608;&#1605; &#1593;&#1591;&#1604;&#1577; (&#1580;&#1605;&#1593;&#1577;/&#1587;&#1576;&#1578;)';}
+      msg+=' &mdash; <strong>'+workDays+'</strong> &#1610;&#1608;&#1605; &#1593;&#1605;&#1604;';
+    } else {
+      msg='&#128197; <strong>'+days+' day'+(days>1?'s':'')+'</strong> total';
+      if(weekendDays>0){msg+=' &mdash; includes <strong>'+weekendDays+'</strong> weekend day'+(weekendDays>1?'s':'')+' (Fri/Sat)';}
+      msg+=' &mdash; <strong>'+workDays+'</strong> working day'+(workDays>1?'s':'');
+    }
     info.style.display='block';info.style.background='rgba(77,166,255,0.08)';info.style.color='#4da6ff';info.innerHTML=msg;
   }
   async function submitLeave(){
