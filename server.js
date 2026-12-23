@@ -103,6 +103,7 @@ function darkToggleBtn() { return `<button onclick="toggleDark()" style="padding
 function pageHead(title) {
   return `<!DOCTYPE html><html lang="en" dir="ltr"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
   <title>${title} | Watan First Digital</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>&#127958;</text></svg>">
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
   ${langToggleScript()}${darkModeScript()}
   <style>
