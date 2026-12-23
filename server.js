@@ -12,13 +12,29 @@ const bcrypt        = require('bcryptjs');
 const { v4: uuidv4 } = require('uuid');
 const initSqlJs     = require('sql.js');
 
+const { createClient } = require('@supabase/supabase-js');
+
 // ── CONFIG ─────────────────────────────────────────────────
 const PORT = process.env.PORT || 3000;
 const SESSION_SECRET = 'wfd_leave_s3cr3t_2026_x7m9k2';
 const BREVO_API_KEY = process.env.BREVO_API_KEY || '';
 const BREVO_SENDER = { name: 'Watan First Digital', email: 'abdulrahmanbadawy692@gmail.com' };
+const SUPABASE_URL = process.env.SUPABASE_URL || '';
+const SUPABASE_KEY = process.env.SUPABASE_KEY || '';
 
 let db; // sql.js database instance
+let supabase;
+try { if (SUPABASE_URL && SUPABASE_KEY) supabase = createClient(SUPABASE_URL, SUPABASE_KEY); } catch(e) { supabase = null; }
+
+// ── SUPABASE HELPERS (write-through cache) ─────────────────
+async function cloudInsert(table, data) {
+  if (!supabase) return;
+  try { await supabase.from(table).upsert(data); } catch(e) { console.error('[CLOUD] Insert error:', table, e.message); }
+}
+async function cloudUpdate(table, id, data) {
+  if (!supabase) return;
+  try { await supabase.from(table).update(data).eq('id', id); } catch(e) { console.error('[CLOUD] Update error:', table, e.message); }
+}
 
 // ── HELPERS ────────────────────────────────────────────────
 function escapeHtml(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
@@ -307,6 +323,7 @@ app.post('/api/register', authLimiter, (req, res) => {
     if (existing) return res.status(400).json({success:false,message:'Account already exists.'});
     const id = uuidv4(), hash = bcrypt.hashSync(password, 10);
     dbRun('INSERT INTO users (id,full_name,email,password_hash,department,role,is_admin) VALUES (?,?,?,?,?,?,?)', [id, name.trim(), email.trim().toLowerCase(), hash, department||'General', 'employee', 0]);
+    cloudInsert('lv_users', {id, full_name:name.trim(), email:email.trim().toLowerCase(), password_hash:hash, department:department||'General', role:'employee', is_admin:0, leave_vacation:21, leave_sick:10, leave_personal:5, leave_emergency:3, used_vacation:0, used_sick:0, used_personal:0, used_emergency:0, created_at:new Date().toISOString()});
     req.session.user = { id, name: name.trim(), email: email.trim().toLowerCase(), department: department||'General' };
     res.json({success:true});
   } catch(e) { console.error('[ERROR] Register:', e.message); res.status(500).json({success:false,message:'Server error.'}); }
@@ -349,6 +366,7 @@ app.post('/api/forgot-password', authLimiter, async (req, res) => {
     const newPass = crypto.randomBytes(5).toString('hex');
     const hash = bcrypt.hashSync(newPass, 10);
     dbRun('UPDATE users SET password_hash=? WHERE id=?', [hash, user.id]);
+    cloudUpdate('lv_users', user.id, {password_hash: hash});
 
     // Send email
     const sent = await sendBrevoEmail(user.email, 'Password Reset - Watan Leave System',
@@ -570,7 +588,9 @@ app.post('/api/leave/request', requireAuth, (req, res) => {
     if (days > balanceMap[type]) return res.status(400).json({success:false,message:'Not enough ' + type + ' days. You have ' + balanceMap[type] + ' remaining.'});
 
     const id = uuidv4();
-    dbRun('INSERT INTO leave_requests (id,user_id,user_name,department,type,start_date,end_date,days,reason,created_at) VALUES (?,?,?,?,?,?,?,?,?,datetime("now"))', [id, user.id, user.full_name, user.department, type, start_date, end_date, days, reason||null]);
+    const createdAt = new Date().toISOString();
+    dbRun('INSERT INTO leave_requests (id,user_id,user_name,department,type,start_date,end_date,days,reason,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)', [id, user.id, user.full_name, user.department, type, start_date, end_date, days, reason||null, createdAt]);
+    cloudInsert('lv_requests', {id, user_id:user.id, user_name:user.full_name, department:user.department, type, start_date, end_date, days, reason:reason||null, status:'Pending', created_at:createdAt});
     console.log('[LEAVE] New request:', user.full_name, type, days, 'days');
 
     // Notify HR by email
@@ -594,11 +614,19 @@ app.get('/admin/dashboard', requireAdmin, (req, res) => {
   const employees = dbAll('SELECT * FROM users WHERE is_admin=0 ORDER BY full_name');
 
   const leaveRows = allLeaves.map(l => {
-    const sc = l.status==='Approved'?'badge-approved':l.status==='Rejected'?'badge-rejected':'badge-pending';
+    const sc = l.status==='Approved'?'badge-approved':l.status==='Rejected'?'badge-rejected':l.status==='Revoked'?'badge-rejected':'badge-pending';
     const typeEmoji = l.type==='Vacation'?'&#127958;':l.type==='Sick'?'&#129298;':l.type==='Personal'?'&#128100;':'&#128680;';
     var actionCell = '';
     if (l.status === 'Pending') {
       actionCell = '<button onclick="decidLeave(\'' + l.id + '\',\'approve\')" class="btn btn-success" style="padding:4px 12px;font-size:11px;margin:2px;">Approve</button><button onclick="decidLeave(\'' + l.id + '\',\'reject\')" class="btn btn-danger" style="padding:4px 12px;font-size:11px;margin:2px;">Reject</button>';
+    } else if (l.status === 'Approved' && l.reviewed_at) {
+      var hoursSince = (Date.now() - new Date(l.reviewed_at).getTime()) / (1000*60*60);
+      if (hoursSince <= 24) {
+        var hoursLeft = Math.ceil(24 - hoursSince);
+        actionCell = '<button onclick="decidLeave(\'' + l.id + '\',\'revoke\')" class="btn btn-danger" style="padding:4px 12px;font-size:11px;margin:2px;">Revoke</button><div style="font-size:10px;color:#ffc107;margin-top:3px;">' + hoursLeft + 'h left</div>';
+      } else {
+        actionCell = '<span style="font-size:11px;color:#28a745;">Final</span>';
+      }
     } else {
       actionCell = '<span style="font-size:11px;color:#a0b4cc;">' + l.status + '</span>';
     }
@@ -688,7 +716,9 @@ app.get('/admin/dashboard', requireAdmin, (req, res) => {
   <div class="footer">&copy; ${new Date().getFullYear()} Watan First Digital.</div>
   <script>
   async function decidLeave(id,action){
-    var comment=prompt(action==='approve'?'Any comment? (optional)':'Reason for rejection (optional):');
+    var promptMsg=action==='approve'?'Any comment? (optional)':action==='revoke'?'Reason for revoking this leave:':'Reason for rejection (optional):';
+    var comment=prompt(promptMsg);
+    if(action==='revoke'&&!confirm('Are you sure you want to revoke this approved leave?'))return;
     try{
       var r=await fetch('/api/leave/decide',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id,action:action,comment:comment||''})});
       var d=await r.json();
@@ -704,14 +734,54 @@ app.post('/api/leave/decide', requireAdmin, async (req, res) => {
   try {
     const { id, action, comment } = req.body;
     if (!id||!action) return res.status(400).json({success:false,message:'Invalid request.'});
-    if (!['approve','reject'].includes(action)) return res.status(400).json({success:false,message:'Invalid action.'});
+    if (!['approve','reject','revoke'].includes(action)) return res.status(400).json({success:false,message:'Invalid action.'});
 
     const leave = dbGet('SELECT * FROM leave_requests WHERE id=?', [id]);
     if (!leave) return res.status(404).json({success:false,message:'Request not found.'});
+
+    // Handle revoke (approved → revoked within 24 hours)
+    if (action === 'revoke') {
+      if (leave.status !== 'Approved') return res.status(400).json({success:false,message:'Can only revoke approved requests.'});
+      const reviewedAt = new Date(leave.reviewed_at);
+      const hoursSince = (Date.now() - reviewedAt.getTime()) / (1000*60*60);
+      if (hoursSince > 24) return res.status(400).json({success:false,message:'Cannot revoke after 24 hours.'});
+
+      dbRun('UPDATE leave_requests SET status=?, review_comment=?, reviewed_at=datetime("now") WHERE id=?', ['Revoked', (comment ? comment : 'Revoked by HR within 24h'), id]);
+      cloudUpdate('lv_requests', id, {status:'Revoked', review_comment: comment||'Revoked by HR within 24h', reviewed_at:new Date().toISOString()});
+
+      // Restore leave balance
+      const fieldMap = { Vacation: 'used_vacation', Sick: 'used_sick', Personal: 'used_personal', Emergency: 'used_emergency' };
+      const field = fieldMap[leave.type];
+      if (field) {
+        const usr = dbGet('SELECT * FROM users WHERE id=?', [leave.user_id]);
+        if (usr) {
+          const newVal = Math.max(0, usr[field] - leave.days);
+          dbRun('UPDATE users SET ' + field + '=? WHERE id=?', [newVal, leave.user_id]);
+          cloudUpdate('lv_users', leave.user_id, {[field]: newVal});
+        }
+      }
+
+      // Email employee about revocation
+      const revokeUser = dbGet('SELECT * FROM users WHERE id=?', [leave.user_id]);
+      if (revokeUser) {
+        sendBrevoEmail(revokeUser.email, 'Leave Revoked - Watan First Digital',
+          '<div style="font-family:Arial;max-width:500px;margin:0 auto;padding:30px;text-align:center;">' +
+          '<h2 style="color:#dc3545;">&#9888; Leave Revoked</h2>' +
+          '<p>Your previously approved <strong>' + leave.type + '</strong> leave (' + leave.start_date + ' to ' + leave.end_date + ', ' + leave.days + ' days) has been <strong>revoked</strong> by HR.</p>' +
+          (comment ? '<p style="background:#fff3cd;padding:12px;border-radius:8px;margin-top:16px;"><strong>Reason:</strong> ' + escapeHtml(comment) + '</p>' : '') +
+          '<p style="margin-top:16px;color:#666;">Your leave balance has been restored. Please contact HR for more details.</p></div>');
+      }
+
+      console.log('[LEAVE] Revoked:', leave.user_name, leave.type, leave.days, 'days');
+      return res.json({success:true});
+    }
+
     if (leave.status !== 'Pending') return res.status(400).json({success:false,message:'Already ' + leave.status + '.'});
 
     const newStatus = action === 'approve' ? 'Approved' : 'Rejected';
-    dbRun('UPDATE leave_requests SET status=?, reviewed_by=?, review_comment=?, reviewed_at=datetime("now") WHERE id=?', [newStatus, req.session.admin.name, comment||null, id]);
+    const reviewedAt = new Date().toISOString();
+    dbRun('UPDATE leave_requests SET status=?, reviewed_by=?, review_comment=?, reviewed_at=? WHERE id=?', [newStatus, req.session.admin.name, comment||null, reviewedAt, id]);
+    cloudUpdate('lv_requests', id, {status:newStatus, reviewed_by:req.session.admin.name, review_comment:comment||null, reviewed_at:reviewedAt});
 
     // Update leave balance if approved
     if (action === 'approve') {
@@ -720,7 +790,9 @@ app.post('/api/leave/decide', requireAdmin, async (req, res) => {
       if (field) {
         const user = dbGet('SELECT * FROM users WHERE id=?', [leave.user_id]);
         if (user) {
-          dbRun('UPDATE users SET ' + field + '=? WHERE id=?', [user[field] + leave.days, leave.user_id]);
+          const newVal = user[field] + leave.days;
+          dbRun('UPDATE users SET ' + field + '=? WHERE id=?', [newVal, leave.user_id]);
+          cloudUpdate('lv_users', leave.user_id, {[field]: newVal});
         }
       }
     }
@@ -728,13 +800,14 @@ app.post('/api/leave/decide', requireAdmin, async (req, res) => {
     // Email the employee
     const empUser = dbGet('SELECT * FROM users WHERE id=?', [leave.user_id]);
     if (empUser) {
-      const emoji = action === 'approve' ? '&#9989;' : '&#10060;';
       const color = action === 'approve' ? '#28a745' : '#dc3545';
+      const revokeNotice = action === 'approve' ? '<p style="background:#fff3cd;padding:10px;border-radius:8px;margin-top:16px;font-size:12px;color:#856404;"><strong>Note:</strong> HR may revoke this approval within 24 hours if business needs require it.</p>' : '';
       sendBrevoEmail(empUser.email, (action==='approve'?'Approved':'Rejected') + ' - Leave Request - Watan First Digital',
         '<div style="font-family:Arial;max-width:500px;margin:0 auto;padding:30px;text-align:center;">' +
           '<h2 style="color:' + color + ';">Leave ' + newStatus + '</h2>' +
           '<p>Your <strong>' + leave.type + '</strong> leave request (' + leave.start_date + ' to ' + leave.end_date + ', ' + leave.days + ' days) has been <strong>' + newStatus.toLowerCase() + '</strong>.</p>' +
           (comment ? '<p style="background:#f0f6ff;padding:12px;border-radius:8px;margin-top:16px;"><strong>HR Comment:</strong> ' + escapeHtml(comment) + '</p>' : '') +
+          revokeNotice +
         '</div>');
     }
 
@@ -773,19 +846,54 @@ async function startServer() {
     reviewed_at TEXT
   )`);
 
+  // ── LOAD FROM SUPABASE ──────────────────────────────────
+  if (supabase) {
+    try {
+      console.log('[DB] Loading data from Supabase...');
+      const { data: users } = await supabase.from('lv_users').select('*');
+      if (users && users.length > 0) {
+        let ru = 0;
+        for (const u of users) {
+          try {
+            dbRun('INSERT OR REPLACE INTO users (id,full_name,email,password_hash,department,role,is_admin,leave_vacation,leave_sick,leave_personal,leave_emergency,used_vacation,used_sick,used_personal,used_emergency,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+              [u.id, u.full_name, u.email, u.password_hash, u.department||'General', u.role||'employee', u.is_admin||0, u.leave_vacation||21, u.leave_sick||10, u.leave_personal||5, u.leave_emergency||3, u.used_vacation||0, u.used_sick||0, u.used_personal||0, u.used_emergency||0, u.created_at||new Date().toISOString()]);
+            ru++;
+          } catch(e) {}
+        }
+        console.log('[DB] Loaded', ru, 'users from Supabase');
+      }
+      const { data: leaves } = await supabase.from('lv_requests').select('*');
+      if (leaves && leaves.length > 0) {
+        let rl = 0;
+        for (const l of leaves) {
+          try {
+            dbRun('INSERT OR REPLACE INTO leave_requests (id,user_id,user_name,department,type,start_date,end_date,days,reason,status,reviewed_by,review_comment,created_at,reviewed_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
+              [l.id, l.user_id, l.user_name, l.department, l.type, l.start_date, l.end_date, l.days, l.reason, l.status||'Pending', l.reviewed_by, l.review_comment, l.created_at, l.reviewed_at]);
+            rl++;
+          } catch(e) {}
+        }
+        console.log('[DB] Loaded', rl, 'leave requests from Supabase');
+      }
+    } catch(e) { console.log('[DB] Supabase tables not ready yet — using local only'); }
+  }
+
   // Seed admin
   const adminExists = dbGet('SELECT id FROM users WHERE is_admin=1');
   if (!adminExists) {
     const adminId = uuidv4(), adminHash = bcrypt.hashSync('Admin123$', 10);
     dbRun('INSERT INTO users (id,full_name,email,password_hash,department,role,is_admin) VALUES (?,?,?,?,?,?,?)',
       [adminId, 'HR Admin', 'admin@watanfirst.com', adminHash, 'Human Resources', 'admin', 1]);
+    cloudInsert('lv_users', {id:adminId, full_name:'HR Admin', email:'admin@watanfirst.com', password_hash:adminHash, department:'Human Resources', role:'admin', is_admin:1, leave_vacation:21, leave_sick:10, leave_personal:5, leave_emergency:3, used_vacation:0, used_sick:0, used_personal:0, used_emergency:0, created_at:new Date().toISOString()});
     console.log('[OK] Admin created: admin@watanfirst.com / Admin123$');
+  } else {
+    console.log('[OK] Admin loaded:', adminExists.email);
   }
 
   app.listen(PORT, () => {
     console.log('\n=============================================');
     console.log('  Watan First Digital - Leave Request System');
     console.log('  Port: ' + PORT);
+    console.log('  Supabase: ' + (supabase ? 'Connected' : 'Not configured'));
     console.log('  Email: ' + (BREVO_API_KEY ? 'Brevo configured' : 'No BREVO_API_KEY'));
     console.log('=============================================\n');
   });
