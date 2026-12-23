@@ -907,7 +907,7 @@ app.post('/api/leave/decide', requireAdmin, async (req, res) => {
 // ── AI HELPER ──────────────────────────────────────────────
 async function callGemini(prompt) {
   if (!GEMINI_API_KEY) return null;
-  const models = ['gemini-2.0-flash','gemini-1.5-flash'];
+  const models = ['gemini-3.8-flash','gemini-3.5-flash-lite'];
   for (const model of models) {
     try {
       const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent?key=' + GEMINI_API_KEY, {
