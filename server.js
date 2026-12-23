@@ -124,19 +124,17 @@ function langToggleBtn() { return `<button onclick="toggleLang()" style="padding
 function darkToggleBtn() { return `<button onclick="toggleDark()" style="padding:8px;border-radius:8px;border:1px solid rgba(77,166,255,0.3);background:rgba(77,166,255,0.08);cursor:pointer;font-size:16px;line-height:1;">&#127769;</button>`; }
 
 function accessibilityHTML() {
-  return `<div style="position:fixed;bottom:20px;right:20px;z-index:999;display:flex;flex-direction:column;gap:6px;">
-    <button onclick="toggleHighContrast()" title="High Contrast" style="width:40px;height:40px;border-radius:50%;border:2px solid #ffc107;background:rgba(255,193,7,0.15);color:#ffc107;cursor:pointer;font-size:16px;font-weight:700;">HC</button>
-    <button onclick="changeFontSize(1)" title="Bigger Font" style="width:40px;height:40px;border-radius:50%;border:2px solid #4da6ff;background:rgba(77,166,255,0.15);color:#4da6ff;cursor:pointer;font-size:18px;font-weight:700;">A+</button>
-    <button onclick="changeFontSize(-1)" title="Smaller Font" style="width:40px;height:40px;border-radius:50%;border:2px solid #4da6ff;background:rgba(77,166,255,0.15);color:#4da6ff;cursor:pointer;font-size:14px;font-weight:700;">A-</button>
-  </div>`;
+  return `<div class="a11y-fab"><div class="a11y-tools" id="a11yTools">
+    <button class="a11y-tool" onclick="toggleHC()" title="High Contrast" style="background:#000;color:#ffff00;border:2px solid #ffff00;">HC</button>
+    <button class="a11y-tool" onclick="changeFontSize(1)" title="Increase Text" style="background:#2563eb;color:#fff;">A+</button>
+    <button class="a11y-tool" onclick="changeFontSize(-1)" title="Decrease Text" style="background:#2563eb;color:#fff;">A-</button>
+    </div><button class="a11y-main" onclick="document.getElementById('a11yTools').classList.toggle('open')">&#9855;</button></div>`;
 }
 function accessibilityJS() {
   return `<script>
-  var wfdFontStep=parseInt(localStorage.getItem('wfd_font_step')||'0');
-  var wfdHC=localStorage.getItem('wfd_hc')==='true';
-  function changeFontSize(dir){wfdFontStep=Math.max(-2,Math.min(4,wfdFontStep+dir));localStorage.setItem('wfd_font_step',wfdFontStep);document.documentElement.style.fontSize=(100+wfdFontStep*12)+'%';}
-  function toggleHighContrast(){wfdHC=!wfdHC;localStorage.setItem('wfd_hc',wfdHC);document.body.classList.toggle('high-contrast',wfdHC);}
-  document.addEventListener('DOMContentLoaded',function(){if(wfdFontStep!==0)document.documentElement.style.fontSize=(100+wfdFontStep*12)+'%';if(wfdHC)document.body.classList.add('high-contrast');});
+  function toggleHC(){document.body.classList.toggle('high-contrast');}
+  var baseFontSize=100;
+  function changeFontSize(d){baseFontSize=Math.max(80,Math.min(150,baseFontSize+d*10));document.body.style.zoom=(baseFontSize/100);}
   </script>`;
 }
 
@@ -191,6 +189,12 @@ function pageHead(title) {
     .page-title{font-size:24px;margin-bottom:20px;} .page-title span{color:#4da6ff;}
     .footer{text-align:center;padding:30px;color:#4a6a8a;font-size:12px;}
     select.input{appearance:auto;}
+    .a11y-fab{position:fixed;bottom:20px;left:20px;z-index:997;}
+    .a11y-main{width:44px;height:44px;border-radius:50%;background:#2563eb;color:#fff;border:none;cursor:pointer;font-size:20px;box-shadow:0 4px 12px rgba(0,0,0,0.3);transition:transform .2s;}
+    .a11y-main:hover{transform:scale(1.1);}
+    .a11y-tools{display:none;flex-direction:column;gap:8px;margin-bottom:10px;}
+    .a11y-tools.open{display:flex;}
+    .a11y-tool{width:40px;height:40px;border-radius:50%;border:none;cursor:pointer;font-size:14px;font-weight:700;box-shadow:0 2px 8px rgba(0,0,0,0.2);transition:transform .2s;font-family:inherit;}
     body.high-contrast{background:#000!important;color:#fff!important;}
     body.high-contrast .card{background:#111!important;border-color:#ffc107!important;}
     body.high-contrast .header{background:#000!important;border-bottom-color:#ffc107!important;}
