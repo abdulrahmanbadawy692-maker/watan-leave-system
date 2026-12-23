@@ -211,7 +211,7 @@ app.get('/', (req, res) => {
         <div style="margin-bottom:14px;"><label class="label" data-en="Full Name" data-ar="&#1575;&#1604;&#1575;&#1587;&#1605; &#1575;&#1604;&#1603;&#1575;&#1605;&#1604;">Full Name</label><input type="text" id="rName" class="input" placeholder="Ahmed Ali"></div>
         <div style="margin-bottom:14px;"><label class="label" data-en="Email" data-ar="&#1575;&#1604;&#1576;&#1585;&#1610;&#1583;">Email</label><input type="email" id="rEmail" class="input" placeholder="email@example.com"></div>
         <div style="margin-bottom:14px;"><label class="label" data-en="Department" data-ar="&#1575;&#1604;&#1602;&#1587;&#1605;">Department</label>
-          <select id="rDept" class="input"><option>Human Resources</option><option>Design</option><option>Development</option><option>Marketing</option><option>Operations</option><option>Finance</option></select></div>
+          <select id="rDept" class="input"><option>Design</option><option>Development</option><option>Digital Marketing</option><option>Business Development</option><option>Administration</option></select></div>
         <div style="margin-bottom:18px;"><label class="label" data-en="Password" data-ar="&#1603;&#1604;&#1605;&#1577; &#1575;&#1604;&#1605;&#1585;&#1608;&#1585;">Password</label><input type="password" id="rPass" class="input" placeholder="Min 8 chars" onkeydown="if(event.key==='Enter')doRegister()"></div>
         <button onclick="doRegister()" id="regBtn" class="btn" style="width:100%;" data-en="Create Account" data-ar="&#1573;&#1606;&#1588;&#1575;&#1569; &#1581;&#1587;&#1575;&#1576;">Create Account</button>
       </div>
