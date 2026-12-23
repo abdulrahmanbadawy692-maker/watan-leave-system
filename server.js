@@ -218,6 +218,9 @@ app.get('/', (req, res) => {
       <div style="text-align:center;margin-top:16px;">
         <a href="/admin/login" style="color:#4da6ff;font-size:12px;" data-en="HR Admin Login" data-ar="&#1583;&#1582;&#1608;&#1604; &#1605;&#1583;&#1610;&#1585; HR">HR Admin Login &rarr;</a>
       </div>
+      <div style="text-align:center;margin-top:10px;">
+        <a href="https://watan-feedback.onrender.com" style="color:#4ade80;font-size:12px;" data-en="&larr; Back to Feedback System" data-ar="&larr; &#1575;&#1604;&#1593;&#1608;&#1583;&#1577; &#1604;&#1606;&#1592;&#1575;&#1605; &#1575;&#1604;&#1578;&#1602;&#1610;&#1610;&#1605;">&larr; Back to Feedback System</a>
+      </div>
       <div style="text-align:center;margin-top:12px;">${langToggleBtn()} ${darkToggleBtn()}</div>
     </div>
   </div>
