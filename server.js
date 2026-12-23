@@ -414,8 +414,18 @@ app.get('/dashboard', requireAuth, (req, res) => {
         <div><label class="label" data-en="Leave Type" data-ar="&#1606;&#1608;&#1593; &#1575;&#1604;&#1573;&#1580;&#1575;&#1586;&#1577;">Leave Type</label>
           <select id="leaveType" class="input"><option>Vacation</option><option>Sick</option><option>Personal</option><option>Emergency</option></select></div>
         <div></div>
-        <div><label class="label" data-en="Start Date" data-ar="&#1605;&#1606; &#1578;&#1575;&#1585;&#1610;&#1582;">Start Date</label><input type="date" id="startDate" class="input" onchange="onDateChange()"></div>
-        <div><label class="label" data-en="End Date" data-ar="&#1573;&#1604;&#1609; &#1578;&#1575;&#1585;&#1610;&#1582;">End Date</label><input type="date" id="endDate" class="input" onchange="onDateChange()"></div>
+        <div><label class="label" data-en="Start Date" data-ar="&#1605;&#1606; &#1578;&#1575;&#1585;&#1610;&#1582;">Start Date</label>
+          <div style="display:flex;gap:6px;">
+            <select id="sDay" class="input" style="flex:0.8;" onchange="onDateChange()"></select>
+            <select id="sMonth" class="input" style="flex:1.2;" onchange="onDateChange()"></select>
+            <select id="sYear" class="input" style="flex:0.8;" onchange="onDateChange()"></select>
+          </div></div>
+        <div><label class="label" data-en="End Date" data-ar="&#1573;&#1604;&#1609; &#1578;&#1575;&#1585;&#1610;&#1582;">End Date</label>
+          <div style="display:flex;gap:6px;">
+            <select id="eDay" class="input" style="flex:0.8;" onchange="onDateChange()"></select>
+            <select id="eMonth" class="input" style="flex:1.2;" onchange="onDateChange()"></select>
+            <select id="eYear" class="input" style="flex:0.8;" onchange="onDateChange()"></select>
+          </div></div>
       </div>
       <div id="daysInfo" style="display:none;margin-top:10px;padding:10px 14px;border-radius:8px;font-size:13px;"></div>
       <div style="margin-top:14px;"><label class="label" data-en="Reason (optional)" data-ar="&#1575;&#1604;&#1587;&#1576;&#1576; (&#1575;&#1582;&#1578;&#1610;&#1575;&#1585;&#1610;)">Reason (optional)</label><textarea id="reason" class="input" rows="2" style="resize:vertical;" placeholder="Why do you need this leave?"></textarea></div>
@@ -436,20 +446,53 @@ app.get('/dashboard', requireAuth, (req, res) => {
   </div>
   <div class="footer">&copy; ${new Date().getFullYear()} Watan First Digital.</div>
   <script>
+  var monthNames=['January','February','March','April','May','June','July','August','September','October','November','December'];
+  function fillDays(sel,max,selected){
+    sel.innerHTML='';for(var i=1;i<=max;i++){var o=document.createElement('option');o.value=i;o.textContent=i;if(i===selected)o.selected=true;sel.appendChild(o);}
+  }
+  function fillMonths(sel,selected){
+    sel.innerHTML='';for(var i=0;i<12;i++){var o=document.createElement('option');o.value=i;o.textContent=monthNames[i];if(i===selected)o.selected=true;sel.appendChild(o);}
+  }
+  function fillYears(sel,selected){
+    sel.innerHTML='';var cy=new Date().getFullYear();
+    for(var y=cy;y<=cy+2;y++){var o=document.createElement('option');o.value=y;o.textContent=y;if(y===selected)o.selected=true;sel.appendChild(o);}
+  }
+  function daysInMonth(m,y){return new Date(y,m+1,0).getDate();}
+  function getDropDate(prefix){
+    var d=parseInt(document.getElementById(prefix+'Day').value);
+    var m=parseInt(document.getElementById(prefix+'Month').value);
+    var y=parseInt(document.getElementById(prefix+'Year').value);
+    return new Date(y,m,d);
+  }
+  function getDropDateStr(prefix){
+    var d=parseInt(document.getElementById(prefix+'Day').value);
+    var m=parseInt(document.getElementById(prefix+'Month').value)+1;
+    var y=parseInt(document.getElementById(prefix+'Year').value);
+    return y+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0');
+  }
+  function updateDays(prefix){
+    var m=parseInt(document.getElementById(prefix+'Month').value);
+    var y=parseInt(document.getElementById(prefix+'Year').value);
+    var curDay=parseInt(document.getElementById(prefix+'Day').value)||1;
+    var max=daysInMonth(m,y);
+    if(curDay>max)curDay=max;
+    fillDays(document.getElementById(prefix+'Day'),max,curDay);
+  }
   (function(){
-    var today=new Date();var y=today.getFullYear(),m=String(today.getMonth()+1).padStart(2,'0'),d=String(today.getDate()).padStart(2,'0');
-    var todayStr=y+'-'+m+'-'+d;
+    var today=new Date();
     var tomorrow=new Date(today);tomorrow.setDate(tomorrow.getDate()+1);
-    var ty=tomorrow.getFullYear(),tm=String(tomorrow.getMonth()+1).padStart(2,'0'),td=String(tomorrow.getDate()).padStart(2,'0');
-    var tomorrowStr=ty+'-'+tm+'-'+td;
-    var s=document.getElementById('startDate'),e=document.getElementById('endDate');
-    s.min=todayStr;e.min=todayStr;s.value=todayStr;e.value=tomorrowStr;
+    fillDays(document.getElementById('sDay'),daysInMonth(today.getMonth(),today.getFullYear()),today.getDate());
+    fillMonths(document.getElementById('sMonth'),today.getMonth());
+    fillYears(document.getElementById('sYear'),today.getFullYear());
+    fillDays(document.getElementById('eDay'),daysInMonth(tomorrow.getMonth(),tomorrow.getFullYear()),tomorrow.getDate());
+    fillMonths(document.getElementById('eMonth'),tomorrow.getMonth());
+    fillYears(document.getElementById('eYear'),tomorrow.getFullYear());
     onDateChange();
   })();
   function onDateChange(){
-    var s=document.getElementById('startDate').value,e=document.getElementById('endDate').value,info=document.getElementById('daysInfo');
-    if(!s||!e){info.style.display='none';return;}
-    var sd=new Date(s),ed=new Date(e),today=new Date();today.setHours(0,0,0,0);
+    updateDays('s');updateDays('e');
+    var sd=getDropDate('s'),ed=getDropDate('e'),info=document.getElementById('daysInfo');
+    var today=new Date();today.setHours(0,0,0,0);sd.setHours(0,0,0,0);ed.setHours(0,0,0,0);
     if(sd<today){info.style.display='block';info.style.background='rgba(220,53,69,0.1)';info.style.color='#ff6b7a';info.innerHTML='&#9888; This start date has already passed! Please choose a future date.';return;}
     if(ed<sd){info.style.display='block';info.style.background='rgba(220,53,69,0.1)';info.style.color='#ff6b7a';info.innerHTML='&#9888; End date must be after start date.';return;}
     var days=Math.ceil((ed-sd)/(1000*60*60*24))+1;
@@ -463,15 +506,14 @@ app.get('/dashboard', requireAuth, (req, res) => {
   }
   async function submitLeave(){
     var type=document.getElementById('leaveType').value;
-    var start=document.getElementById('startDate').value;
-    var end=document.getElementById('endDate').value;
+    var start=getDropDateStr('s');
+    var end=getDropDateStr('e');
     var reason=document.getElementById('reason').value.trim();
     var msg=document.getElementById('reqMsg');
     msg.style.display='none';
-    if(!start||!end){msg.style.display='block';msg.style.background='rgba(220,53,69,0.1)';msg.style.color='#ff6b7a';msg.textContent='Please select start and end dates.';return;}
     var today=new Date();today.setHours(0,0,0,0);
-    if(new Date(start)<today){msg.style.display='block';msg.style.background='rgba(220,53,69,0.1)';msg.style.color='#ff6b7a';msg.textContent='Start date has already passed! Choose a future date.';return;}
-    if(new Date(end)<new Date(start)){msg.style.display='block';msg.style.background='rgba(220,53,69,0.1)';msg.style.color='#ff6b7a';msg.textContent='End date must be after start date.';return;}
+    if(getDropDate('s')<today){msg.style.display='block';msg.style.background='rgba(220,53,69,0.1)';msg.style.color='#ff6b7a';msg.textContent='Start date has already passed! Choose a future date.';return;}
+    if(getDropDate('e')<getDropDate('s')){msg.style.display='block';msg.style.background='rgba(220,53,69,0.1)';msg.style.color='#ff6b7a';msg.textContent='End date must be after start date.';return;}
     try{
       var r=await fetch('/api/leave/request',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({type:type,start_date:start,end_date:end,reason:reason})});
       var d=await r.json();
