@@ -276,7 +276,10 @@ app.get('/admin/login', (req, res) => {
       <div style="margin-bottom:14px;"><label class="label" data-en="Email" data-ar="&#1575;&#1604;&#1576;&#1585;&#1610;&#1583;">Email</label><input type="email" id="aEmail" class="input" value="admin@watanfirst.com"></div>
       <div style="margin-bottom:18px;"><label class="label" data-en="Password" data-ar="&#1603;&#1604;&#1605;&#1577; &#1575;&#1604;&#1605;&#1585;&#1608;&#1585;">Password</label><input type="password" id="aPass" class="input" onkeydown="if(event.key==='Enter')adminLogin()"></div>
       <button onclick="adminLogin()" class="btn" style="width:100%;" data-en="Login" data-ar="&#1583;&#1582;&#1608;&#1604;">Login</button>
-      <div style="text-align:center;margin-top:16px;">${langToggleBtn()} ${darkToggleBtn()}</div>
+      <div style="text-align:center;margin-top:16px;">
+        <a href="/" style="color:#4da6ff;font-size:12px;" data-en="&larr; Back to Employee Login" data-ar="&larr; &#1575;&#1604;&#1593;&#1608;&#1583;&#1577; &#1604;&#1589;&#1601;&#1581;&#1577; &#1575;&#1604;&#1605;&#1608;&#1592;&#1601;">&larr; Back to Employee Login</a>
+      </div>
+      <div style="text-align:center;margin-top:12px;">${langToggleBtn()} ${darkToggleBtn()}</div>
     </div>
   </div>
   <script>
@@ -638,6 +641,7 @@ app.get('/admin/dashboard', requireAdmin, (req, res) => {
   <div class="header">
     <h1 data-en="Leave System - HR Dashboard" data-ar="&#1606;&#1592;&#1575;&#1605; &#1575;&#1604;&#1573;&#1580;&#1575;&#1586;&#1575;&#1578; - &#1604;&#1608;&#1581;&#1577; &#1575;&#1604;&#1578;&#1581;&#1603;&#1605;">&#127958; Leave System &mdash; <span>HR Dashboard</span></h1>
     <div class="nav">
+      <a href="https://watan-feedback.onrender.com" target="_blank" style="background:rgba(40,167,69,0.12);border-color:rgba(40,167,69,0.3);color:#4ade80;" data-en="&#128172; Feedback System" data-ar="&#128172; &#1606;&#1592;&#1575;&#1605; &#1575;&#1604;&#1578;&#1602;&#1610;&#1610;&#1605;">&#128172; Feedback System</a>
       ${langToggleBtn()} ${darkToggleBtn()}
       <a href="/admin/logout" style="background:rgba(220,53,69,0.15);color:#ff6b7a;border-color:rgba(220,53,69,0.3);" data-en="Logout" data-ar="&#1582;&#1585;&#1608;&#1580;">Logout</a>
     </div>
