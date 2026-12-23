@@ -190,6 +190,14 @@ app.get('/', (req, res) => {
         <div style="margin-bottom:14px;"><label class="label" data-en="Email" data-ar="&#1575;&#1604;&#1576;&#1585;&#1610;&#1583;">Email</label><input type="email" id="lEmail" class="input" placeholder="email@example.com"></div>
         <div style="margin-bottom:18px;"><label class="label" data-en="Password" data-ar="&#1603;&#1604;&#1605;&#1577; &#1575;&#1604;&#1605;&#1585;&#1608;&#1585;">Password</label><input type="password" id="lPass" class="input" placeholder="********" onkeydown="if(event.key==='Enter')doLogin()"></div>
         <button onclick="doLogin()" id="loginBtn" class="btn" style="width:100%;" data-en="Login" data-ar="&#1583;&#1582;&#1608;&#1604;">Login</button>
+        <div style="text-align:center;margin-top:10px;"><a href="#" onclick="showTab('forgot');return false;" style="color:#4da6ff;font-size:12px;" data-en="Forgot Password?" data-ar="&#1606;&#1587;&#1610;&#1578; &#1603;&#1604;&#1605;&#1577; &#1575;&#1604;&#1605;&#1585;&#1608;&#1585;&#1567;">Forgot Password?</a></div>
+      </div>
+      <!-- Forgot Password Form -->
+      <div id="forgotForm" style="display:none;">
+        <div id="forgotMsg" style="display:none;padding:10px;border-radius:8px;font-size:13px;margin-bottom:14px;"></div>
+        <div style="margin-bottom:14px;"><label class="label" data-en="Email" data-ar="&#1575;&#1604;&#1576;&#1585;&#1610;&#1583;">Email</label><input type="email" id="fEmail" class="input" placeholder="email@example.com"></div>
+        <button onclick="doForgot()" class="btn" style="width:100%;" data-en="Send New Password" data-ar="&#1573;&#1585;&#1587;&#1575;&#1604; &#1603;&#1604;&#1605;&#1577; &#1605;&#1585;&#1608;&#1585; &#1580;&#1583;&#1610;&#1583;&#1577;">Send New Password</button>
+        <div style="text-align:center;margin-top:10px;"><a href="#" onclick="showTab('login');return false;" style="color:#4da6ff;font-size:12px;" data-en="Back to Login" data-ar="&#1575;&#1604;&#1593;&#1608;&#1583;&#1577; &#1604;&#1604;&#1583;&#1582;&#1608;&#1604;">Back to Login</a></div>
       </div>
       <!-- Register Form -->
       <div id="registerForm" style="display:none;">
@@ -211,10 +219,20 @@ app.get('/', (req, res) => {
   function showTab(t){
     document.getElementById('loginForm').style.display=t==='login'?'block':'none';
     document.getElementById('registerForm').style.display=t==='register'?'block':'none';
-    document.getElementById('tabLogin').style.background=t==='login'?'#2563eb':'transparent';
-    document.getElementById('tabLogin').style.color=t==='login'?'#fff':'#4da6ff';
+    document.getElementById('forgotForm').style.display=t==='forgot'?'block':'none';
+    document.getElementById('tabLogin').style.background=(t==='login'||t==='forgot')?'#2563eb':'transparent';
+    document.getElementById('tabLogin').style.color=(t==='login'||t==='forgot')?'#fff':'#4da6ff';
     document.getElementById('tabRegister').style.background=t==='register'?'#2563eb':'transparent';
     document.getElementById('tabRegister').style.color=t==='register'?'#fff':'#4da6ff';
+  }
+  async function doForgot(){
+    var e=document.getElementById('fEmail').value.trim(),msg=document.getElementById('forgotMsg');
+    msg.style.display='none';
+    if(!e){msg.style.display='block';msg.style.background='rgba(220,53,69,0.1)';msg.style.color='#ff6b7a';msg.textContent='Please enter your email.';return;}
+    try{var r=await fetch('/api/forgot-password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:e})});var d=await r.json();
+      if(d.success){msg.style.display='block';msg.style.background='rgba(40,167,69,0.1)';msg.style.color='#4ade80';msg.textContent='New password sent to your email! Check your inbox.';}
+      else{msg.style.display='block';msg.style.background='rgba(220,53,69,0.1)';msg.style.color='#ff6b7a';msg.textContent=d.message;}}
+    catch(x){msg.style.display='block';msg.style.background='rgba(220,53,69,0.1)';msg.style.color='#ff6b7a';msg.textContent='Network error.';}
   }
   async function doLogin(){
     var e=document.getElementById('lEmail').value.trim(),p=document.getElementById('lPass').value,err=document.getElementById('loginErr');
@@ -306,6 +324,37 @@ app.post('/api/admin-login', authLimiter, (req, res) => {
     req.session.admin = { id: user.id, name: user.full_name, email: user.email };
     res.json({success:true});
   } catch(e) { console.error('[ERROR] Admin login:', e.message); res.status(500).json({success:false,message:'Server error.'}); }
+});
+
+app.post('/api/forgot-password', authLimiter, async (req, res) => {
+  try {
+    const { email } = req.body;
+    if (!email) return res.status(400).json({success:false,message:'Email is required.'});
+    const user = dbGet('SELECT * FROM users WHERE LOWER(email)=LOWER(?)', [email.trim()]);
+    if (!user) return res.status(404).json({success:false,message:'No account found with this email.'});
+
+    // Generate random 10-char password
+    const newPass = crypto.randomBytes(5).toString('hex');
+    const hash = bcrypt.hashSync(newPass, 10);
+    dbRun('UPDATE users SET password_hash=? WHERE id=?', [hash, user.id]);
+
+    // Send email
+    const sent = await sendBrevoEmail(user.email, 'Password Reset - Watan Leave System',
+      '<div style="font-family:Arial;max-width:500px;margin:0 auto;padding:30px;text-align:center;">' +
+      '<h2 style="color:#2563eb;">Password Reset</h2>' +
+      '<p>Hi <strong>' + escapeHtml(user.full_name) + '</strong>,</p>' +
+      '<p>Your new temporary password is:</p>' +
+      '<div style="background:#f0f6ff;padding:16px;border-radius:10px;margin:16px 0;font-size:24px;font-weight:700;letter-spacing:3px;color:#2563eb;">' + newPass + '</div>' +
+      '<p style="color:#666;font-size:13px;">Please login and change your password from your profile.</p>' +
+      '</div>');
+
+    if (sent) {
+      console.log('[OK] Password reset for:', user.email);
+      res.json({success:true});
+    } else {
+      res.status(500).json({success:false,message:'Could not send email. Try again later.'});
+    }
+  } catch(e) { console.error('[ERROR] Forgot password:', e.message); res.status(500).json({success:false,message:'Server error.'}); }
 });
 
 app.get('/logout', (req, res) => { req.session.destroy(); res.redirect('/'); });
