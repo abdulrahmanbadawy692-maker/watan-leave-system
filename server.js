@@ -379,7 +379,7 @@ app.get('/dashboard', requireAuth, (req, res) => {
     const typeEmoji = l.type==='Vacation'?'&#127958;':l.type==='Sick'?'&#129298;':l.type==='Personal'?'&#128100;':'&#128680;';
     return '<tr>' +
       '<td>' + typeEmoji + ' ' + escapeHtml(l.type) + '</td>' +
-      '<td>' + l.start_date + '</td><td>' + l.end_date + '</td><td style="text-align:center;">' + l.days + '</td>' +
+      '<td style="white-space:nowrap;">' + l.start_date + '</td><td style="white-space:nowrap;">' + l.end_date + '</td><td style="text-align:center;">' + l.days + '</td>' +
       '<td>' + escapeHtml(l.reason||'—') + '</td>' +
       '<td><span class="badge ' + sc + '">' + l.status + '</span></td>' +
       '<td style="font-size:12px;color:#a0b4cc;">' + (l.review_comment||'—') + '</td>' +
@@ -599,7 +599,7 @@ app.get('/admin/dashboard', requireAdmin, (req, res) => {
       '<td style="font-weight:600;">' + escapeHtml(l.user_name) + '</td>' +
       '<td style="font-size:12px;color:#a0b4cc;">' + escapeHtml(l.department) + '</td>' +
       '<td>' + typeEmoji + ' ' + escapeHtml(l.type) + '</td>' +
-      '<td>' + l.start_date + '</td><td>' + l.end_date + '</td><td style="text-align:center;">' + l.days + '</td>' +
+      '<td style="white-space:nowrap;">' + l.start_date + '</td><td style="white-space:nowrap;">' + l.end_date + '</td><td style="text-align:center;">' + l.days + '</td>' +
       '<td style="font-size:12px;">' + escapeHtml(l.reason||'—') + '</td>' +
       '<td><span class="badge ' + sc + '">' + l.status + '</span></td>' +
       '<td style="text-align:center;white-space:nowrap;">' + actionCell + '</td>' +
