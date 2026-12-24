@@ -905,19 +905,21 @@ app.post('/api/leave/decide', requireAdmin, async (req, res) => {
 });
 
 // ── AI HELPER ──────────────────────────────────────────────
-async function callGemini(prompt) {
+const aiCache = {};
+async function callGemini(prompt, cacheKey) {
   if (!GEMINI_API_KEY) return null;
-  const models = ['gemini-3.8-flash','gemini-3.5-flash-lite'];
+  if (cacheKey && aiCache[cacheKey] && (Date.now() - aiCache[cacheKey].time < 5*60*1000)) return aiCache[cacheKey].text;
+  const models = ['gemini-3.5-flash-lite','gemini-3.8-flash'];
   for (const model of models) {
     try {
       const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent?key=' + GEMINI_API_KEY, {
         method: 'POST', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{maxOutputTokens:1500,temperature:0.7}})
+        body: JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{maxOutputTokens:500,temperature:0.7}})
       });
       if (!r.ok) continue;
       const d = await r.json();
       const text = d?.candidates?.[0]?.content?.parts?.[0]?.text;
-      if (text) return text;
+      if (text) { if (cacheKey) aiCache[cacheKey] = {text, time:Date.now()}; return text; }
     } catch(e) { console.error('[AI] Error:', model, e.message); }
   }
   return null;
@@ -938,9 +940,9 @@ app.get('/api/ai/leave-report', requireAdmin, async (req, res) => {
     const lang = req.query.lang || 'en';
     const prompt = lang === 'ar' ?
       'أنت محلل موارد بشرية. حلل بيانات الإجازات التالية وقدم تقريراً مختصراً باللغة العربية مع إيموجي:\n\n📊 ملخص عام\n📈 الاتجاهات والأنماط\n⚠️ تنبيهات ومخاطر\n💡 توصيات\n\nبيانات الإجازات:\n' + summary + '\n\nبيانات الموظفين:\n' + empSummary :
-      'You are an HR analyst. Analyze this leave data and provide a brief report with emoji:\n\n📊 Overview Summary\n📈 Trends & Patterns\n⚠️ Alerts & Risks\n💡 Recommendations\n\nLeave data (name|dept|type|start|end|days|status):\n' + summary + '\n\nEmployee data (name|dept|vacation|sick):\n' + empSummary;
+      'HR analyst. Brief leave report with emoji. 📊Summary 📈Trends ⚠️Alerts 💡Tips. Max 150 words.\n\nLeaves:\n' + summary + '\n\nEmployees:\n' + empSummary;
 
-    const report = await callGemini(prompt);
+    const report = await callGemini(prompt, 'report_' + lang + '_' + allLeaves.length);
     if (!report) return res.status(503).json({success:false,message:'AI is temporarily unavailable.'});
     res.json({success:true, report});
   } catch(e) { console.error('[AI] Report error:', e.message); res.status(500).json({success:false,message:'Error generating report.'}); }
@@ -959,9 +961,9 @@ app.get('/api/ai/smart-suggest', requireAuth, async (req, res) => {
     const lang = req.query.lang || 'en';
     const prompt = lang === 'ar' ?
       'أنت مساعد ذكي للإجازات. الموظف يريد إجازة من ' + start + ' إلى ' + end + '.\nأرصدته: ' + balances + '\nعطلة نهاية الأسبوع: الجمعة والسبت.\n\nقدم 2-3 اقتراحات ذكية مختصرة مع إيموجي:\n💡 اقتراح لتوفير أيام الإجازة\n📅 أفضل توقيت\n⚡ نصيحة سريعة' :
-      'You are a smart leave assistant. Employee wants leave from ' + start + ' to ' + end + '.\nBalances: ' + balances + '\nWeekend: Friday & Saturday (Saudi).\n\nGive 2-3 brief smart suggestions with emoji:\n💡 How to save leave days\n📅 Best timing tip\n⚡ Quick advice';
+      'Leave assistant. Employee: ' + start + ' to ' + end + '. Balances: ' + balances + '. Weekend=Fri+Sat. Give 2-3 short tips with emoji. Max 100 words.';
 
-    const suggestions = await callGemini(prompt);
+    const suggestions = await callGemini(prompt, 'suggest_' + start + '_' + end + '_' + lang);
     if (!suggestions) return res.status(503).json({success:false,message:'AI is temporarily unavailable.'});
     res.json({success:true, suggestions});
   } catch(e) { console.error('[AI] Suggest error:', e.message); res.status(500).json({success:false,message:'Error generating suggestions.'}); }
