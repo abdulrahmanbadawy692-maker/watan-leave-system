@@ -73,6 +73,21 @@ async function sendBrevoEmail(to, subject, html) {
   } catch(e) { console.error('[ERROR] Email:', e.message); return false; }
 }
 
+// Auto-restore session from remember token cookie
+function autoLogin(req, res, next) {
+  if (req.session && (req.session.user || req.session.admin)) return next();
+  const token = req.headers.cookie && req.headers.cookie.match(/wfd_remember=([^;]+)/);
+  if (token) {
+    const user = dbGet('SELECT * FROM users WHERE remember_token=?', [token[1]]);
+    if (user) {
+      if (user.is_admin) { req.session.admin = { id: user.id, name: user.full_name, email: user.email }; }
+      else { req.session.user = { id: user.id, name: user.full_name, email: user.email, department: user.department }; }
+      console.log('[AUTH] Auto-login:', user.email);
+    }
+  }
+  next();
+}
+
 function requireAuth(req, res, next) {
   if (req.session && req.session.user) return next();
   if (req.path.startsWith('/api/')) return res.status(401).json({success:false,message:'Please log in.'});
@@ -82,6 +97,13 @@ function requireAdmin(req, res, next) {
   if (req.session && req.session.admin) return next();
   if (req.path.startsWith('/api/')) return res.status(401).json({success:false,message:'Admin access required.'});
   res.redirect('/admin/login');
+}
+
+function setRememberCookie(res, token) {
+  res.setHeader('Set-Cookie', 'wfd_remember=' + token + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=' + (30*24*60*60) + (process.env.NODE_ENV==='production'?'; Secure':''));
+}
+function clearRememberCookie(res) {
+  res.setHeader('Set-Cookie', 'wfd_remember=; Path=/; HttpOnly; Max-Age=0');
 }
 
 const authLimiter = rateLimit({ windowMs: 15*60*1000, max: 20, message: { success:false, message:'Too many attempts.' } });
@@ -222,6 +244,7 @@ app.use(session({
   secret: SESSION_SECRET, resave: false, saveUninitialized: false,
   cookie: { maxAge: 24*60*60*1000, secure: process.env.NODE_ENV==='production', sameSite: 'lax', httpOnly: true }
 }));
+app.use(autoLogin);
 
 // ── ROUTES ─────────────────────────────────────────────────
 
@@ -358,9 +381,11 @@ app.post('/api/register', authLimiter, (req, res) => {
     const existing = dbGet('SELECT id FROM users WHERE LOWER(email)=LOWER(?)', [email.trim()]);
     if (existing) return res.status(400).json({success:false,message:'Account already exists.'});
     const id = uuidv4(), hash = bcrypt.hashSync(password, 10);
-    dbRun('INSERT INTO users (id,full_name,email,password_hash,department,role,is_admin) VALUES (?,?,?,?,?,?,?)', [id, name.trim(), email.trim().toLowerCase(), hash, department||'General', 'employee', 0]);
-    cloudInsert('lv_users', {id, full_name:name.trim(), email:email.trim().toLowerCase(), password_hash:hash, department:department||'General', role:'employee', is_admin:0, leave_vacation:21, leave_sick:10, leave_personal:5, leave_emergency:3, used_vacation:0, used_sick:0, used_personal:0, used_emergency:0, created_at:new Date().toISOString()});
+    const rememberToken = crypto.randomBytes(32).toString('hex');
+    dbRun('INSERT INTO users (id,full_name,email,password_hash,department,role,is_admin,remember_token) VALUES (?,?,?,?,?,?,?,?)', [id, name.trim(), email.trim().toLowerCase(), hash, department||'General', 'employee', 0, rememberToken]);
+    cloudInsert('lv_users', {id, full_name:name.trim(), email:email.trim().toLowerCase(), password_hash:hash, department:department||'General', role:'employee', is_admin:0, leave_vacation:21, leave_sick:10, leave_personal:5, leave_emergency:3, used_vacation:0, used_sick:0, used_personal:0, used_emergency:0, remember_token:rememberToken, created_at:new Date().toISOString()});
     req.session.user = { id, name: name.trim(), email: email.trim().toLowerCase(), department: department||'General' };
+    setRememberCookie(res, rememberToken);
     res.json({success:true});
   } catch(e) { console.error('[ERROR] Register:', e.message); res.status(500).json({success:false,message:'Server error.'}); }
 });
@@ -373,7 +398,11 @@ app.post('/api/login', authLimiter, (req, res) => {
     if (!user||!user.password_hash) return res.status(401).json({success:false,message:'Invalid email or password.'});
     if (!bcrypt.compareSync(password, user.password_hash)) return res.status(401).json({success:false,message:'Invalid email or password.'});
     if (user.is_admin) return res.status(403).json({success:false,message:'Use the HR Admin login page.'});
+    const rememberToken = crypto.randomBytes(32).toString('hex');
+    dbRun('UPDATE users SET remember_token=? WHERE id=?', [rememberToken, user.id]);
+    cloudUpdate('lv_users', user.id, {remember_token: rememberToken});
     req.session.user = { id: user.id, name: user.full_name, email: user.email, department: user.department };
+    setRememberCookie(res, rememberToken);
     res.json({success:true});
   } catch(e) { console.error('[ERROR] Login:', e.message); res.status(500).json({success:false,message:'Server error.'}); }
 });
@@ -386,7 +415,11 @@ app.post('/api/admin-login', authLimiter, (req, res) => {
     if (!user||!user.password_hash) return res.status(401).json({success:false,message:'Invalid email or password.'});
     if (!bcrypt.compareSync(password, user.password_hash)) return res.status(401).json({success:false,message:'Invalid email or password.'});
     if (!user.is_admin) return res.status(403).json({success:false,message:'Not an admin account.'});
+    const rememberToken = crypto.randomBytes(32).toString('hex');
+    dbRun('UPDATE users SET remember_token=? WHERE id=?', [rememberToken, user.id]);
+    cloudUpdate('lv_users', user.id, {remember_token: rememberToken});
     req.session.admin = { id: user.id, name: user.full_name, email: user.email };
+    setRememberCookie(res, rememberToken);
     res.json({success:true});
   } catch(e) { console.error('[ERROR] Admin login:', e.message); res.status(500).json({success:false,message:'Server error.'}); }
 });
@@ -423,8 +456,24 @@ app.post('/api/forgot-password', authLimiter, async (req, res) => {
   } catch(e) { console.error('[ERROR] Forgot password:', e.message); res.status(500).json({success:false,message:'Server error.'}); }
 });
 
-app.get('/logout', (req, res) => { req.session.destroy(); res.redirect('/'); });
-app.get('/admin/logout', (req, res) => { if(req.session) req.session.admin = null; res.redirect('/admin/login'); });
+app.get('/logout', (req, res) => {
+  if (req.session && req.session.user) {
+    dbRun('UPDATE users SET remember_token=NULL WHERE id=?', [req.session.user.id]);
+    cloudUpdate('lv_users', req.session.user.id, {remember_token: null});
+  }
+  clearRememberCookie(res);
+  req.session.destroy();
+  res.redirect('/');
+});
+app.get('/admin/logout', (req, res) => {
+  if (req.session && req.session.admin) {
+    dbRun('UPDATE users SET remember_token=NULL WHERE id=?', [req.session.admin.id]);
+    cloudUpdate('lv_users', req.session.admin.id, {remember_token: null});
+  }
+  clearRememberCookie(res);
+  if(req.session) req.session.destroy();
+  res.redirect('/admin/login');
+});
 
 // ── EMPLOYEE DASHBOARD ─────────────────────────────────────
 app.get('/dashboard', requireAuth, (req, res) => {
@@ -1017,6 +1066,7 @@ async function startServer() {
     leave_personal INTEGER DEFAULT 5, leave_emergency INTEGER DEFAULT 3,
     used_vacation INTEGER DEFAULT 0, used_sick INTEGER DEFAULT 0,
     used_personal INTEGER DEFAULT 0, used_emergency INTEGER DEFAULT 0,
+    remember_token TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
   )`);
 
