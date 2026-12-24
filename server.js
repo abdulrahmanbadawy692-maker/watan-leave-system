@@ -914,7 +914,7 @@ async function callGemini(prompt, cacheKey) {
     try {
       const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent?key=' + GEMINI_API_KEY, {
         method: 'POST', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{maxOutputTokens:500,temperature:0.7}})
+        body: JSON.stringify({contents:[{parts:[{text:prompt}]}],generationConfig:{maxOutputTokens:1500,temperature:0.7}})
       });
       if (!r.ok) continue;
       const d = await r.json();
@@ -940,7 +940,7 @@ app.get('/api/ai/leave-report', requireAdmin, async (req, res) => {
     const lang = req.query.lang || 'en';
     const prompt = lang === 'ar' ?
       'أنت محلل موارد بشرية. حلل بيانات الإجازات التالية وقدم تقريراً مختصراً باللغة العربية مع إيموجي:\n\n📊 ملخص عام\n📈 الاتجاهات والأنماط\n⚠️ تنبيهات ومخاطر\n💡 توصيات\n\nبيانات الإجازات:\n' + summary + '\n\nبيانات الموظفين:\n' + empSummary :
-      'HR analyst. Brief leave report with emoji. 📊Summary 📈Trends ⚠️Alerts 💡Tips. Max 150 words.\n\nLeaves:\n' + summary + '\n\nEmployees:\n' + empSummary;
+      'You are an HR analyst. Analyze this leave data and provide a detailed report with emoji:\n\n📊 Overview Summary\n📈 Trends & Patterns\n⚠️ Alerts & Risks\n💡 Recommendations\n\nLeave data (name|dept|type|start|end|days|status):\n' + summary + '\n\nEmployee data (name|dept|vacation|sick):\n' + empSummary;
 
     const report = await callGemini(prompt, 'report_' + lang + '_' + allLeaves.length);
     if (!report) return res.status(503).json({success:false,message:'AI is temporarily unavailable.'});
@@ -961,7 +961,7 @@ app.get('/api/ai/smart-suggest', requireAuth, async (req, res) => {
     const lang = req.query.lang || 'en';
     const prompt = lang === 'ar' ?
       'أنت مساعد ذكي للإجازات. الموظف يريد إجازة من ' + start + ' إلى ' + end + '.\nأرصدته: ' + balances + '\nعطلة نهاية الأسبوع: الجمعة والسبت.\n\nقدم 2-3 اقتراحات ذكية مختصرة مع إيموجي:\n💡 اقتراح لتوفير أيام الإجازة\n📅 أفضل توقيت\n⚡ نصيحة سريعة' :
-      'Leave assistant. Employee: ' + start + ' to ' + end + '. Balances: ' + balances + '. Weekend=Fri+Sat. Give 2-3 short tips with emoji. Max 100 words.';
+      'You are a smart leave assistant. Employee wants leave from ' + start + ' to ' + end + '.\nBalances: ' + balances + '\nWeekend: Friday & Saturday (Saudi).\n\nGive 2-3 smart suggestions with emoji:\n💡 How to save leave days using weekends\n📅 Best timing tip\n⚡ Quick advice';
 
     const suggestions = await callGemini(prompt, 'suggest_' + start + '_' + end + '_' + lang);
     if (!suggestions) return res.status(503).json({success:false,message:'AI is temporarily unavailable.'});
