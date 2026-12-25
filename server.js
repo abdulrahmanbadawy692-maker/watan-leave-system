@@ -106,6 +106,13 @@ function clearRememberCookie(res) {
   res.setHeader('Set-Cookie', 'wfd_remember=; Path=/; HttpOnly; Max-Age=0');
 }
 
+function addNotification(userId, message) {
+  const id = uuidv4();
+  const createdAt = new Date().toISOString();
+  dbRun('INSERT INTO notifications (id,user_id,message,created_at) VALUES (?,?,?,?)', [id, userId, message, createdAt]);
+  cloudInsert('lv_notifications', {id, user_id:userId, message, is_read:0, created_at:createdAt});
+}
+
 const authLimiter = rateLimit({ windowMs: 15*60*1000, max: 20, message: { success:false, message:'Too many attempts.' } });
 
 // ── SHARED HTML HELPERS ────────────────────────────────────
@@ -482,15 +489,18 @@ app.get('/dashboard', requireAuth, (req, res) => {
   const myLeaves = dbAll('SELECT * FROM leave_requests WHERE user_id=? ORDER BY created_at DESC', [user.id]);
   const pending = myLeaves.filter(l => l.status === 'Pending').length;
   const approved = myLeaves.filter(l => l.status === 'Approved').length;
+  const unreadNotifs = dbAll('SELECT * FROM notifications WHERE user_id=? AND is_read=0 ORDER BY created_at DESC', [user.id]);
+  const notifCount = unreadNotifs.length;
 
   const leaveRows = myLeaves.map(l => {
-    const sc = l.status==='Approved'?'badge-approved':l.status==='Rejected'?'badge-rejected':'badge-pending';
+    const sc = l.status==='Approved'?'badge-approved':l.status==='Rejected'?'badge-rejected':l.status==='Cancelled'?'badge-rejected':l.status==='Revoked'?'badge-rejected':'badge-pending';
     const typeEmoji = l.type==='Vacation'?'&#127958;':l.type==='Sick'?'&#129298;':l.type==='Personal'?'&#128100;':'&#128680;';
+    const cancelBtn = l.status==='Pending' ? '<button onclick="cancelLeave(\'' + l.id + '\')" class="btn btn-danger" style="padding:2px 10px;font-size:10px;margin-top:4px;">Cancel</button>' : '';
     return '<tr>' +
       '<td>' + typeEmoji + ' ' + escapeHtml(l.type) + '</td>' +
       '<td style="white-space:nowrap;">' + l.start_date + '</td><td style="white-space:nowrap;">' + l.end_date + '</td><td style="text-align:center;">' + l.days + '</td>' +
       '<td>' + escapeHtml(l.reason||'—') + '</td>' +
-      '<td><span class="badge ' + sc + '">' + l.status + '</span></td>' +
+      '<td><span class="badge ' + sc + '">' + l.status + '</span>' + cancelBtn + '</td>' +
       '<td style="font-size:12px;color:#a0b4cc;">' + (l.review_comment||'—') + '</td>' +
       '<td style="font-size:12px;color:#a0b4cc;">' + (l.created_at ? l.created_at.split(' ')[0] : '') + '</td>' +
     '</tr>';
@@ -503,12 +513,21 @@ app.get('/dashboard', requireAuth, (req, res) => {
     <h1 data-en="Leave System" data-ar="&#1606;&#1592;&#1575;&#1605; &#1575;&#1604;&#1573;&#1580;&#1575;&#1586;&#1575;&#1578;">&#127958; Leave <span>System</span></h1>
     <div class="nav">
       <a href="/dashboard" data-en="Dashboard" data-ar="&#1604;&#1608;&#1581;&#1577; &#1575;&#1604;&#1578;&#1581;&#1603;&#1605;">Dashboard</a>
+      <a href="/profile" data-en="&#128100; Profile" data-ar="&#128100; &#1575;&#1604;&#1605;&#1604;&#1601;">&#128100; Profile</a>
+      <a href="/dashboard" onclick="toggleNotifs();return false;" style="position:relative;" data-en="&#128276; Notifications" data-ar="&#128276; &#1573;&#1588;&#1593;&#1575;&#1585;&#1575;&#1578;">&#128276;${notifCount > 0 ? ' <span style="background:#dc3545;color:#fff;border-radius:50%;padding:1px 6px;font-size:10px;position:relative;top:-2px;">' + notifCount + '</span>' : ''}</a>
       <a href="https://watan-feedback.onrender.com" target="_blank" style="background:rgba(40,167,69,0.12);border-color:rgba(40,167,69,0.3);color:#4ade80;" data-en="&#128172; Feedback System" data-ar="&#128172; &#1606;&#1592;&#1575;&#1605; &#1575;&#1604;&#1578;&#1602;&#1610;&#1610;&#1605;">&#128172; Feedback System</a>
       ${langToggleBtn()} ${darkToggleBtn()}
       <a href="/logout" style="background:rgba(220,53,69,0.15);color:#ff6b7a;border-color:rgba(220,53,69,0.3);" data-en="Logout" data-ar="&#1582;&#1585;&#1608;&#1580;">Logout</a>
     </div>
   </div>
   ${accessibilityHTML()}${accessibilityJS()}
+  <!-- Notification Panel -->
+  <div id="notifPanel" style="display:none;position:fixed;top:60px;right:20px;width:340px;max-height:400px;overflow-y:auto;background:#132a45;border:1px solid rgba(77,166,255,0.3);border-radius:12px;padding:16px;z-index:998;box-shadow:0 8px 30px rgba(0,0,0,0.4);">
+    <h3 style="margin-bottom:10px;font-size:14px;color:#4da6ff;" data-en="Notifications" data-ar="&#1575;&#1604;&#1573;&#1588;&#1593;&#1575;&#1585;&#1575;&#1578;">Notifications</h3>
+    ${unreadNotifs.length === 0 ? '<p style="color:#a0b4cc;font-size:12px;">No new notifications.</p>' :
+      unreadNotifs.map(n => '<div style="padding:8px;background:rgba(77,166,255,0.06);border-radius:8px;margin-bottom:6px;font-size:12px;">' + escapeHtml(n.message) + '<div style="color:#a0b4cc;font-size:10px;margin-top:4px;">' + (n.created_at||'').split('T')[0] + '</div></div>').join('')}
+    ${notifCount > 0 ? '<button onclick="markNotifsRead()" class="btn btn-outline" style="width:100%;margin-top:8px;padding:6px;font-size:11px;" data-en="Mark all read" data-ar="&#1578;&#1581;&#1583;&#1610;&#1583; &#1575;&#1604;&#1603;&#1604; &#1603;&#1605;&#1602;&#1585;&#1608;&#1569;">Mark all read</button>' : ''}
+  </div>
   <div class="container">
     <p style="margin-bottom:20px;font-size:16px;">Welcome, <strong>${escapeHtml(user.full_name)}</strong> &mdash; ${escapeHtml(user.department)}</p>
 
@@ -634,7 +653,31 @@ app.get('/dashboard', requireAuth, (req, res) => {
       if(weekendDays>0){msg+=' &mdash; includes <strong>'+weekendDays+'</strong> weekend day'+(weekendDays>1?'s':'')+' (Fri/Sat)';}
       msg+=' &mdash; <strong>'+workDays+'</strong> working day'+(workDays>1?'s':'');
     }
+    // Saudi holidays check
+    var saudiHolidays=[[2,22,'Founding Day','&#1610;&#1608;&#1605; &#1575;&#1604;&#1578;&#1571;&#1587;&#1610;&#1587;'],[9,23,'National Day','&#1575;&#1604;&#1610;&#1608;&#1605; &#1575;&#1604;&#1608;&#1591;&#1606;&#1610;']];
+    var eidDates=[[2027,3,30,4,1,'Eid Al Fitr','&#1593;&#1610;&#1583; &#1575;&#1604;&#1601;&#1591;&#1585;'],[2027,6,6,6,9,'Eid Al Adha','&#1593;&#1610;&#1583; &#1575;&#1604;&#1571;&#1590;&#1581;&#1609;'],[2026,3,30,4,1,'Eid Al Fitr','&#1593;&#1610;&#1583; &#1575;&#1604;&#1601;&#1591;&#1585;'],[2026,6,16,6,19,'Eid Al Adha','&#1593;&#1610;&#1583; &#1575;&#1604;&#1571;&#1590;&#1581;&#1609;']];
+    var holidayHits=[];
+    var chk=new Date(sd);
+    while(chk<=ed){
+      var cm=chk.getMonth()+1,cd=chk.getDate(),cy=chk.getFullYear();
+      for(var h=0;h<saudiHolidays.length;h++){if(saudiHolidays[h][0]===cm&&saudiHolidays[h][1]===cd)holidayHits.push(wfdLang==='ar'?saudiHolidays[h][3]:saudiHolidays[h][2]);}
+      for(var e=0;e<eidDates.length;e++){var ei=eidDates[e];if(cy===ei[0]&&cm===ei[1]&&cd>=ei[2]&&cm<=ei[3]&&cd<=ei[4])holidayHits.push(wfdLang==='ar'?ei[6]:ei[5]);}
+      chk.setDate(chk.getDate()+1);
+    }
+    if(holidayHits.length>0){
+      var unique=[...new Set(holidayHits)];
+      msg+='<br>'+(wfdLang==='ar'?'&#127470;&#127480; &#1610;&#1588;&#1605;&#1604; &#1593;&#1591;&#1604;&#1577; &#1585;&#1587;&#1605;&#1610;&#1577;: ':'&#127470;&#127480; Includes official holiday: ')+'<strong>'+unique.join(', ')+'</strong>';
+    }
     info.style.display='block';info.style.background='rgba(77,166,255,0.08)';info.style.color='#4da6ff';info.innerHTML=msg;
+  }
+  function toggleNotifs(){var p=document.getElementById('notifPanel');p.style.display=p.style.display==='none'?'block':'none';}
+  async function markNotifsRead(){
+    try{await fetch('/api/notifications/read',{method:'POST'});location.reload();}catch(e){}
+  }
+  async function cancelLeave(id){
+    if(!confirm(wfdLang==='ar'?'&#1607;&#1604; &#1578;&#1585;&#1610;&#1583; &#1573;&#1604;&#1594;&#1575;&#1569; &#1607;&#1584;&#1575; &#1575;&#1604;&#1591;&#1604;&#1576;&#1567;':'Cancel this leave request?'))return;
+    try{var r=await fetch('/api/leave/cancel',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:id})});var d=await r.json();
+      if(d.success){location.reload();}else{alert(d.message);}}catch(e){alert('Error');}
   }
   async function submitLeave(){
     var type=document.getElementById('leaveType').value;
@@ -677,6 +720,108 @@ app.get('/dashboard', requireAuth, (req, res) => {
     }catch(x){box.innerHTML='<span style="color:#ff6b7a;">Error checking conflicts.</span>';}
   }
   </script></body></html>`);
+});
+
+// ── PROFILE PAGE ───────────────────────────────────────────
+app.get('/profile', requireAuth, (req, res) => {
+  const user = dbGet('SELECT * FROM users WHERE id=?', [req.session.user.id]);
+  if (!user) { req.session.destroy(); return res.redirect('/'); }
+  res.send(`${pageHead('Profile')}
+  <body>
+  <script>if(localStorage.getItem('wfd_dark')!=='true')document.body.classList.add('light-mode');</script>
+  <div class="header">
+    <h1>&#128100; <span data-en="My Profile" data-ar="&#1605;&#1604;&#1601;&#1610;">My Profile</span></h1>
+    <div class="nav">
+      <a href="/dashboard" data-en="Dashboard" data-ar="&#1604;&#1608;&#1581;&#1577; &#1575;&#1604;&#1578;&#1581;&#1603;&#1605;">Dashboard</a>
+      ${langToggleBtn()} ${darkToggleBtn()}
+      <a href="/logout" style="background:rgba(220,53,69,0.15);color:#ff6b7a;border-color:rgba(220,53,69,0.3);" data-en="Logout" data-ar="&#1582;&#1585;&#1608;&#1580;">Logout</a>
+    </div>
+  </div>
+  ${accessibilityHTML()}${accessibilityJS()}
+  <div class="container" style="max-width:500px;">
+    <div class="card">
+      <h2 style="margin-bottom:16px;font-size:16px;" data-en="Update Profile" data-ar="&#1578;&#1581;&#1583;&#1610;&#1579; &#1575;&#1604;&#1605;&#1604;&#1601;">&#128221; Update Profile</h2>
+      <div id="profMsg" style="display:none;padding:10px;border-radius:8px;font-size:13px;margin-bottom:14px;"></div>
+      <div style="margin-bottom:14px;"><label class="label" data-en="Full Name" data-ar="&#1575;&#1604;&#1575;&#1587;&#1605;">Full Name</label><input id="profName" class="input" value="${escapeHtml(user.full_name)}"></div>
+      <div style="margin-bottom:14px;"><label class="label" data-en="Email" data-ar="&#1575;&#1604;&#1576;&#1585;&#1610;&#1583;">Email</label><input class="input" value="${escapeHtml(user.email)}" disabled style="opacity:0.6;"></div>
+      <div style="margin-bottom:14px;"><label class="label" data-en="Department" data-ar="&#1575;&#1604;&#1602;&#1587;&#1605;">Department</label><input class="input" value="${escapeHtml(user.department)}" disabled style="opacity:0.6;"></div>
+      <button onclick="updateProfile()" class="btn" style="width:100%;" data-en="Save Changes" data-ar="&#1581;&#1601;&#1592; &#1575;&#1604;&#1578;&#1594;&#1610;&#1610;&#1585;&#1575;&#1578;">Save Changes</button>
+    </div>
+    <div class="card">
+      <h2 style="margin-bottom:16px;font-size:16px;" data-en="Change Password" data-ar="&#1578;&#1594;&#1610;&#1610;&#1585; &#1603;&#1604;&#1605;&#1577; &#1575;&#1604;&#1605;&#1585;&#1608;&#1585;">&#128274; Change Password</h2>
+      <div id="passMsg" style="display:none;padding:10px;border-radius:8px;font-size:13px;margin-bottom:14px;"></div>
+      <div style="margin-bottom:14px;"><label class="label" data-en="Current Password" data-ar="&#1603;&#1604;&#1605;&#1577; &#1575;&#1604;&#1605;&#1585;&#1608;&#1585; &#1575;&#1604;&#1581;&#1575;&#1604;&#1610;&#1577;">Current Password</label><input type="password" id="curPass" class="input"></div>
+      <div style="margin-bottom:14px;"><label class="label" data-en="New Password" data-ar="&#1603;&#1604;&#1605;&#1577; &#1575;&#1604;&#1605;&#1585;&#1608;&#1585; &#1575;&#1604;&#1580;&#1583;&#1610;&#1583;&#1577;">New Password</label><input type="password" id="newPass" class="input" placeholder="Min 8 characters"></div>
+      <button onclick="changePassword()" class="btn" style="width:100%;background:linear-gradient(135deg,#dc3545,#ff6b7a);" data-en="Change Password" data-ar="&#1578;&#1594;&#1610;&#1610;&#1585; &#1603;&#1604;&#1605;&#1577; &#1575;&#1604;&#1605;&#1585;&#1608;&#1585;">Change Password</button>
+    </div>
+  </div>
+  <div class="footer">&copy; ${new Date().getFullYear()} Watan First Digital.</div>
+  <script>
+  async function updateProfile(){
+    var name=document.getElementById('profName').value.trim(),msg=document.getElementById('profMsg');
+    msg.style.display='none';if(!name){msg.style.display='block';msg.style.background='rgba(220,53,69,0.1)';msg.style.color='#ff6b7a';msg.textContent='Name is required.';return;}
+    try{var r=await fetch('/api/profile/update',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:name})});var d=await r.json();
+      if(d.success){msg.style.display='block';msg.style.background='rgba(40,167,69,0.1)';msg.style.color='#4ade80';msg.textContent='Profile updated!';}
+      else{msg.style.display='block';msg.style.background='rgba(220,53,69,0.1)';msg.style.color='#ff6b7a';msg.textContent=d.message;}}catch(e){msg.style.display='block';msg.style.background='rgba(220,53,69,0.1)';msg.style.color='#ff6b7a';msg.textContent='Error.';}
+  }
+  async function changePassword(){
+    var cur=document.getElementById('curPass').value,np=document.getElementById('newPass').value,msg=document.getElementById('passMsg');
+    msg.style.display='none';if(!cur||!np){msg.style.display='block';msg.style.background='rgba(220,53,69,0.1)';msg.style.color='#ff6b7a';msg.textContent='Fill both fields.';return;}
+    if(np.length<8){msg.style.display='block';msg.style.background='rgba(220,53,69,0.1)';msg.style.color='#ff6b7a';msg.textContent='New password min 8 characters.';return;}
+    try{var r=await fetch('/api/profile/password',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({current:cur,newpass:np})});var d=await r.json();
+      if(d.success){msg.style.display='block';msg.style.background='rgba(40,167,69,0.1)';msg.style.color='#4ade80';msg.textContent='Password changed!';document.getElementById('curPass').value='';document.getElementById('newPass').value='';}
+      else{msg.style.display='block';msg.style.background='rgba(220,53,69,0.1)';msg.style.color='#ff6b7a';msg.textContent=d.message;}}catch(e){msg.style.display='block';msg.style.background='rgba(220,53,69,0.1)';msg.style.color='#ff6b7a';msg.textContent='Error.';}
+  }
+  </script></body></html>`);
+});
+
+// ── PROFILE API ────────────────────────────────────────────
+app.post('/api/profile/update', requireAuth, (req, res) => {
+  try {
+    const { name } = req.body;
+    if (!name) return res.status(400).json({success:false,message:'Name is required.'});
+    dbRun('UPDATE users SET full_name=? WHERE id=?', [name.trim(), req.session.user.id]);
+    cloudUpdate('lv_users', req.session.user.id, {full_name: name.trim()});
+    req.session.user.name = name.trim();
+    res.json({success:true});
+  } catch(e) { res.status(500).json({success:false,message:'Error.'}); }
+});
+
+app.post('/api/profile/password', requireAuth, (req, res) => {
+  try {
+    const { current, newpass } = req.body;
+    if (!current||!newpass) return res.status(400).json({success:false,message:'Both fields required.'});
+    if (newpass.length < 8) return res.status(400).json({success:false,message:'Min 8 characters.'});
+    const user = dbGet('SELECT * FROM users WHERE id=?', [req.session.user.id]);
+    if (!user || !bcrypt.compareSync(current, user.password_hash)) return res.status(401).json({success:false,message:'Current password is incorrect.'});
+    const hash = bcrypt.hashSync(newpass, 10);
+    dbRun('UPDATE users SET password_hash=? WHERE id=?', [hash, user.id]);
+    cloudUpdate('lv_users', user.id, {password_hash: hash});
+    res.json({success:true});
+  } catch(e) { res.status(500).json({success:false,message:'Error.'}); }
+});
+
+// ── NOTIFICATION API ───────────────────────────────────────
+app.post('/api/notifications/read', requireAuth, (req, res) => {
+  try {
+    dbRun('UPDATE notifications SET is_read=1 WHERE user_id=?', [req.session.user.id]);
+    if (supabase) { supabase.from('lv_notifications').update({is_read:1}).eq('user_id', req.session.user.id).then(()=>{}).catch(()=>{}); }
+    res.json({success:true});
+  } catch(e) { res.status(500).json({success:false,message:'Error.'}); }
+});
+
+// ── CANCEL LEAVE API ───────────────────────────────────────
+app.post('/api/leave/cancel', requireAuth, (req, res) => {
+  try {
+    const { id } = req.body;
+    const leave = dbGet('SELECT * FROM leave_requests WHERE id=? AND user_id=?', [id, req.session.user.id]);
+    if (!leave) return res.status(404).json({success:false,message:'Request not found.'});
+    if (leave.status !== 'Pending') return res.status(400).json({success:false,message:'Can only cancel pending requests.'});
+    dbRun('UPDATE leave_requests SET status=? WHERE id=?', ['Cancelled', id]);
+    cloudUpdate('lv_requests', id, {status:'Cancelled'});
+    console.log('[LEAVE] Cancelled by employee:', leave.user_name, leave.type, leave.days, 'days');
+    res.json({success:true});
+  } catch(e) { res.status(500).json({success:false,message:'Error.'}); }
 });
 
 // ── LEAVE REQUEST API ──────────────────────────────────────
@@ -769,8 +914,41 @@ app.get('/admin/dashboard', requireAdmin, (req, res) => {
       '<td style="text-align:center;">' + (e.leave_sick - e.used_sick) + '/' + e.leave_sick + '</td>' +
       '<td style="text-align:center;">' + (e.leave_personal - e.used_personal) + '/' + e.leave_personal + '</td>' +
       '<td style="text-align:center;">' + (e.leave_emergency - e.used_emergency) + '/' + e.leave_emergency + '</td>' +
+      '<td style="text-align:center;"><button onclick="editBalance(\'' + e.id + '\',\'' + escapeHtml(e.full_name) + '\',' + e.leave_vacation + ',' + e.leave_sick + ',' + e.leave_personal + ',' + e.leave_emergency + ')" class="btn btn-outline" style="padding:3px 10px;font-size:10px;">Edit</button></td>' +
     '</tr>';
   }).join('');
+
+  // Charts data
+  const deptCounts = {};
+  const typeCounts = { Vacation:0, Sick:0, Personal:0, Emergency:0 };
+  allLeaves.forEach(l => { deptCounts[l.department] = (deptCounts[l.department]||0) + 1; if(typeCounts[l.type] !== undefined) typeCounts[l.type]++; });
+  const maxDeptCount = Math.max(1, ...Object.values(deptCounts));
+  const totalTypeCount = Math.max(1, Object.values(typeCounts).reduce((a,b)=>a+b,0));
+  const deptBarHtml = Object.entries(deptCounts).map(([dept,count]) =>
+    '<div style="margin-bottom:6px;"><div style="display:flex;justify-content:space-between;font-size:11px;margin-bottom:2px;"><span>' + escapeHtml(dept) + '</span><span>' + count + '</span></div><div style="background:rgba(77,166,255,0.15);border-radius:4px;height:18px;"><div style="background:linear-gradient(90deg,#2563eb,#4da6ff);height:100%;border-radius:4px;width:' + Math.round(count/maxDeptCount*100) + '%;"></div></div></div>'
+  ).join('');
+  const typeColors = {Vacation:'#4da6ff',Sick:'#ffc107',Personal:'#28a745',Emergency:'#dc3545'};
+  const typePieHtml = Object.entries(typeCounts).map(([type,count]) =>
+    '<div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;"><div style="width:12px;height:12px;border-radius:50%;background:' + typeColors[type] + ';"></div><span style="font-size:12px;flex:1;">' + type + '</span><span style="font-size:12px;font-weight:600;">' + count + ' (' + Math.round(count/totalTypeCount*100) + '%)</span><div style="flex:2;background:rgba(77,166,255,0.1);border-radius:4px;height:14px;"><div style="background:' + typeColors[type] + ';height:100%;border-radius:4px;width:' + Math.round(count/totalTypeCount*100) + '%;"></div></div></div>'
+  ).join('');
+
+  // Calendar data
+  const calYear = now.getFullYear(), calMonth = now.getMonth();
+  const calDaysInMonth = new Date(calYear, calMonth+1, 0).getDate();
+  const calFirstDay = new Date(calYear, calMonth, 1).getDay();
+  const calMonthNames = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+  let calCells = '';
+  for (let i = 0; i < calFirstDay; i++) calCells += '<div></div>';
+  for (let d = 1; d <= calDaysInMonth; d++) {
+    const dateStr = calYear + '-' + String(calMonth+1).padStart(2,'0') + '-' + String(d).padStart(2,'0');
+    const dayLeaves = allLeaves.filter(l => (l.status==='Approved') && l.start_date <= dateStr && l.end_date >= dateStr);
+    const isToday = d === now.getDate();
+    let cellStyle = 'padding:4px;border-radius:6px;font-size:11px;text-align:center;min-height:32px;';
+    if (isToday) cellStyle += 'border:2px solid #4da6ff;';
+    if (dayLeaves.length > 0) cellStyle += 'background:rgba(220,53,69,0.15);';
+    const names = dayLeaves.map(l => l.user_name.split(' ')[0]).join(', ');
+    calCells += '<div style="' + cellStyle + '"><div style="font-weight:600;">' + d + '</div>' + (names ? '<div style="font-size:9px;color:#ff6b7a;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="' + escapeHtml(dayLeaves.map(l=>l.user_name).join(', ')) + '">' + escapeHtml(names) + '</div>' : '') + '</div>';
+  }
 
   var monthOffHtml = '';
   if (monthLeaves.length > 0) {
@@ -816,6 +994,36 @@ app.get('/admin/dashboard', requireAdmin, (req, res) => {
       </div>`}
     </div>
 
+    <!-- Charts -->
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-bottom:20px;">
+      <div class="card">
+        <h2 style="margin-bottom:12px;font-size:14px;" data-en="Leaves by Department" data-ar="&#1575;&#1604;&#1573;&#1580;&#1575;&#1586;&#1575;&#1578; &#1581;&#1587;&#1576; &#1575;&#1604;&#1602;&#1587;&#1605;">&#128202; Leaves by Department</h2>
+        ${deptBarHtml || '<p style="color:#a0b4cc;font-size:12px;">No data yet.</p>'}
+      </div>
+      <div class="card">
+        <h2 style="margin-bottom:12px;font-size:14px;" data-en="Leave Types" data-ar="&#1571;&#1606;&#1608;&#1575;&#1593; &#1575;&#1604;&#1573;&#1580;&#1575;&#1586;&#1575;&#1578;">&#128200; Leave Types</h2>
+        ${typePieHtml}
+      </div>
+    </div>
+
+    <!-- Calendar -->
+    <div class="card">
+      <h2 style="margin-bottom:12px;font-size:16px;" data-en="Leave Calendar - ${calMonthNames[calMonth]} ${calYear}" data-ar="&#1578;&#1602;&#1608;&#1610;&#1605; &#1575;&#1604;&#1573;&#1580;&#1575;&#1586;&#1575;&#1578; - ${calMonthNames[calMonth]} ${calYear}">&#128197; Leave Calendar - ${calMonthNames[calMonth]} ${calYear}</h2>
+      <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;margin-bottom:8px;">
+        <div style="text-align:center;font-size:10px;font-weight:600;color:#4da6ff;">Sun</div>
+        <div style="text-align:center;font-size:10px;font-weight:600;color:#4da6ff;">Mon</div>
+        <div style="text-align:center;font-size:10px;font-weight:600;color:#4da6ff;">Tue</div>
+        <div style="text-align:center;font-size:10px;font-weight:600;color:#4da6ff;">Wed</div>
+        <div style="text-align:center;font-size:10px;font-weight:600;color:#4da6ff;">Thu</div>
+        <div style="text-align:center;font-size:10px;font-weight:600;color:#a0b4cc;">Fri</div>
+        <div style="text-align:center;font-size:10px;font-weight:600;color:#a0b4cc;">Sat</div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;">
+        ${calCells}
+      </div>
+      <div style="margin-top:8px;font-size:11px;color:#a0b4cc;"><span style="display:inline-block;width:10px;height:10px;background:rgba(220,53,69,0.15);border-radius:3px;margin-right:4px;"></span> = Employee on leave</div>
+    </div>
+
     <!-- AI Leave Report -->
     <div class="card" style="border-left:4px solid #8b5cf6;">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;flex-wrap:wrap;gap:8px;">
@@ -830,11 +1038,14 @@ app.get('/admin/dashboard', requireAdmin, (req, res) => {
 
     <!-- Employee Balances -->
     <div class="card">
-      <h2 style="margin-bottom:16px;font-size:16px;" data-en="Employee Leave Balances" data-ar="&#1571;&#1585;&#1589;&#1583;&#1577; &#1573;&#1580;&#1575;&#1586;&#1575;&#1578; &#1575;&#1604;&#1605;&#1608;&#1592;&#1601;&#1610;&#1606;">&#128101; Employee Leave Balances</h2>
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;flex-wrap:wrap;gap:8px;">
+        <h2 style="font-size:16px;" data-en="Employee Leave Balances" data-ar="&#1571;&#1585;&#1589;&#1583;&#1577; &#1573;&#1580;&#1575;&#1586;&#1575;&#1578; &#1575;&#1604;&#1605;&#1608;&#1592;&#1601;&#1610;&#1606;">&#128101; Employee Leave Balances</h2>
+        <a href="/admin/export" target="_blank" class="btn btn-outline" style="padding:6px 14px;font-size:12px;" data-en="&#128196; Export PDF" data-ar="&#128196; &#1578;&#1589;&#1583;&#1610;&#1585; PDF">&#128196; Export PDF</a>
+      </div>
       ${employees.length === 0 ? '<p style="text-align:center;color:#a0b4cc;padding:20px;">No employees registered yet.</p>' : `
       <div class="table-wrap">
         <table>
-          <thead><tr><th data-en="Employee" data-ar="&#1575;&#1604;&#1605;&#1608;&#1592;&#1601;">Employee</th><th data-en="Dept" data-ar="&#1575;&#1604;&#1602;&#1587;&#1605;">Dept</th><th>&#127958; Vacation</th><th>&#129298; Sick</th><th>&#128100; Personal</th><th>&#128680; Emergency</th></tr></thead>
+          <thead><tr><th data-en="Employee" data-ar="&#1575;&#1604;&#1605;&#1608;&#1592;&#1601;">Employee</th><th data-en="Dept" data-ar="&#1575;&#1604;&#1602;&#1587;&#1605;">Dept</th><th>&#127958; Vacation</th><th>&#129298; Sick</th><th>&#128100; Personal</th><th>&#128680; Emergency</th><th data-en="Edit" data-ar="&#1578;&#1593;&#1583;&#1610;&#1604;">Edit</th></tr></thead>
           <tbody>${empBalanceRows}</tbody>
         </table>
       </div>`}
@@ -852,6 +1063,27 @@ app.get('/admin/dashboard', requireAdmin, (req, res) => {
       if(d.success){location.reload();}
       else{alert(d.message||'Error');}
     }catch(e){alert('Network error.');}
+  }
+  function editBalance(id,name,v,s,p,e){
+    var html='<div id="editModal" style="position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.6);z-index:999;display:flex;align-items:center;justify-content:center;">' +
+      '<div class="card" style="max-width:400px;width:90%;margin:0;">' +
+      '<h3 style="margin-bottom:14px;">Edit Balance: '+name+'</h3>' +
+      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">' +
+      '<div><label class="label">Vacation</label><input type="number" id="ebV" class="input" value="'+v+'"></div>' +
+      '<div><label class="label">Sick</label><input type="number" id="ebS" class="input" value="'+s+'"></div>' +
+      '<div><label class="label">Personal</label><input type="number" id="ebP" class="input" value="'+p+'"></div>' +
+      '<div><label class="label">Emergency</label><input type="number" id="ebE" class="input" value="'+e+'"></div>' +
+      '</div>' +
+      '<div style="display:flex;gap:8px;margin-top:14px;">' +
+      '<button onclick="saveBalance(\''+id+'\')" class="btn btn-success" style="flex:1;">Save</button>' +
+      '<button onclick="document.getElementById(\'editModal\').remove()" class="btn btn-outline" style="flex:1;">Cancel</button>' +
+      '</div></div></div>';
+    document.body.insertAdjacentHTML('beforeend',html);
+  }
+  async function saveBalance(id){
+    var v=document.getElementById('ebV').value,s=document.getElementById('ebS').value,p=document.getElementById('ebP').value,e=document.getElementById('ebE').value;
+    try{var r=await fetch('/api/admin/update-balance',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({userId:id,vacation:parseInt(v),sick:parseInt(s),personal:parseInt(p),emergency:parseInt(e)})});
+      var d=await r.json();if(d.success){location.reload();}else{alert(d.message);}}catch(x){alert('Error');}
   }
   async function generateAiReport(){
     var box=document.getElementById('aiReportBox');
@@ -909,6 +1141,7 @@ app.post('/api/leave/decide', requireAdmin, async (req, res) => {
           '<p style="margin-top:16px;color:#666;">Your leave balance has been restored. Please contact HR for more details.</p></div>');
       }
 
+      addNotification(leave.user_id, 'Your ' + leave.type + ' leave (' + leave.start_date + ' to ' + leave.end_date + ') has been REVOKED by HR.' + (comment ? ' Reason: ' + comment : ''));
       console.log('[LEAVE] Revoked:', leave.user_name, leave.type, leave.days, 'days');
       return res.json({success:true});
     }
@@ -948,6 +1181,7 @@ app.post('/api/leave/decide', requireAdmin, async (req, res) => {
         '</div>');
     }
 
+    addNotification(leave.user_id, 'Your ' + leave.type + ' leave (' + leave.start_date + ' to ' + leave.end_date + ') has been ' + newStatus + '.' + (comment ? ' Comment: ' + comment : ''));
     console.log('[LEAVE]', newStatus, ':', leave.user_name, leave.type, leave.days, 'days');
     res.json({success:true});
   } catch(e) { console.error('[ERROR] Leave decide:', e.message); res.status(500).json({success:false,message:'Server error.'}); }
@@ -1048,6 +1282,51 @@ app.get('/api/ai/conflict-check', requireAuth, async (req, res) => {
   } catch(e) { console.error('[AI] Conflict error:', e.message); res.status(500).json({success:false,message:'Error checking conflicts.'}); }
 });
 
+// ── HR EDIT BALANCE API ────────────────────────────────────
+app.post('/api/admin/update-balance', requireAdmin, (req, res) => {
+  try {
+    const { userId, vacation, sick, personal, emergency } = req.body;
+    if (!userId) return res.status(400).json({success:false,message:'User ID required.'});
+    const user = dbGet('SELECT * FROM users WHERE id=?', [userId]);
+    if (!user) return res.status(404).json({success:false,message:'User not found.'});
+    dbRun('UPDATE users SET leave_vacation=?,leave_sick=?,leave_personal=?,leave_emergency=? WHERE id=?',
+      [vacation||0, sick||0, personal||0, emergency||0, userId]);
+    cloudUpdate('lv_users', userId, {leave_vacation:vacation||0, leave_sick:sick||0, leave_personal:personal||0, leave_emergency:emergency||0});
+    console.log('[HR] Updated balance for:', user.full_name);
+    res.json({success:true});
+  } catch(e) { res.status(500).json({success:false,message:'Error.'}); }
+});
+
+// ── EXPORT PDF ─────────────────────────────────────────────
+app.get('/admin/export', requireAdmin, (req, res) => {
+  const allLeaves = dbAll('SELECT * FROM leave_requests ORDER BY created_at DESC');
+  const employees = dbAll('SELECT * FROM users WHERE is_admin=0 ORDER BY full_name');
+  const now = new Date().toLocaleDateString('en-US', {year:'numeric',month:'long',day:'numeric'});
+
+  const leaveRows = allLeaves.map(l =>
+    '<tr><td>' + escapeHtml(l.user_name) + '</td><td>' + escapeHtml(l.department) + '</td><td>' + l.type + '</td><td>' + l.start_date + '</td><td>' + l.end_date + '</td><td>' + l.days + '</td><td>' + l.status + '</td></tr>'
+  ).join('');
+
+  const empRows = employees.map(e =>
+    '<tr><td>' + escapeHtml(e.full_name) + '</td><td>' + escapeHtml(e.department) + '</td><td>' + (e.leave_vacation-e.used_vacation) + '/' + e.leave_vacation + '</td><td>' + (e.leave_sick-e.used_sick) + '/' + e.leave_sick + '</td><td>' + (e.leave_personal-e.used_personal) + '/' + e.leave_personal + '</td><td>' + (e.leave_emergency-e.used_emergency) + '/' + e.leave_emergency + '</td></tr>'
+  ).join('');
+
+  res.send(`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>Leave Report - Watan First Digital</title>
+  <style>body{font-family:Arial;padding:30px;color:#333;}h1{color:#2563eb;font-size:22px;}h2{color:#333;font-size:16px;margin-top:24px;border-bottom:2px solid #2563eb;padding-bottom:6px;}
+  table{width:100%;border-collapse:collapse;margin-top:10px;font-size:12px;}th{background:#2563eb;color:#fff;padding:8px;text-align:left;}td{padding:6px 8px;border-bottom:1px solid #ddd;}
+  tr:nth-child(even){background:#f8f9fa;}.header{display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #2563eb;padding-bottom:12px;margin-bottom:20px;}
+  .print-btn{background:#2563eb;color:#fff;border:none;padding:10px 24px;border-radius:8px;cursor:pointer;font-size:14px;font-weight:600;}
+  @media print{.print-btn{display:none;}}</style></head><body>
+  <div class="header"><div><h1>Watan First Digital</h1><p style="color:#666;">Leave Report - Generated: ${now}</p></div>
+  <button class="print-btn" onclick="window.print()">Print / Save PDF</button></div>
+  <h2>Leave Requests (${allLeaves.length} total)</h2>
+  <table><thead><tr><th>Employee</th><th>Dept</th><th>Type</th><th>From</th><th>To</th><th>Days</th><th>Status</th></tr></thead><tbody>${leaveRows || '<tr><td colspan="7" style="text-align:center;">No requests</td></tr>'}</tbody></table>
+  <h2>Employee Leave Balances</h2>
+  <table><thead><tr><th>Employee</th><th>Dept</th><th>Vacation</th><th>Sick</th><th>Personal</th><th>Emergency</th></tr></thead><tbody>${empRows || '<tr><td colspan="6" style="text-align:center;">No employees</td></tr>'}</tbody></table>
+  <div style="margin-top:30px;text-align:center;color:#999;font-size:11px;">&copy; ${new Date().getFullYear()} Watan First Digital. All rights reserved.</div>
+  </body></html>`);
+});
+
 // ── 404 ────────────────────────────────────────────────────
 app.use((req, res) => {
   res.status(404).send(`${pageHead('404')}<body><div style="min-height:100vh;display:flex;align-items:center;justify-content:center;"><div class="card" style="text-align:center;max-width:400px;"><div style="font-size:60px;">&#128517;</div><h2 style="margin:12px 0;">Page Not Found</h2><a href="/" class="btn">Go Home</a></div></div></body></html>`);
@@ -1079,6 +1358,11 @@ async function startServer() {
     reviewed_at TEXT
   )`);
 
+  db.run(`CREATE TABLE IF NOT EXISTS notifications (
+    id TEXT PRIMARY KEY, user_id TEXT NOT NULL, message TEXT NOT NULL,
+    is_read INTEGER DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`);
+
   // ── LOAD FROM SUPABASE ──────────────────────────────────
   if (supabase) {
     try {
@@ -1106,6 +1390,14 @@ async function startServer() {
           } catch(e) {}
         }
         console.log('[DB] Loaded', rl, 'leave requests from Supabase');
+      }
+      const { data: notifs } = await supabase.from('lv_notifications').select('*');
+      if (notifs && notifs.length > 0) {
+        let rn = 0;
+        for (const n of notifs) {
+          try { dbRun('INSERT OR REPLACE INTO notifications (id,user_id,message,is_read,created_at) VALUES (?,?,?,?,?)', [n.id, n.user_id, n.message, n.is_read||0, n.created_at]); rn++; } catch(e) {}
+        }
+        console.log('[DB] Loaded', rn, 'notifications from Supabase');
       }
     } catch(e) { console.log('[DB] Supabase tables not ready yet — using local only'); }
   }
