@@ -914,7 +914,7 @@ app.get('/admin/dashboard', requireAdmin, (req, res) => {
       '<td style="text-align:center;">' + (e.leave_sick - e.used_sick) + '/' + e.leave_sick + '</td>' +
       '<td style="text-align:center;">' + (e.leave_personal - e.used_personal) + '/' + e.leave_personal + '</td>' +
       '<td style="text-align:center;">' + (e.leave_emergency - e.used_emergency) + '/' + e.leave_emergency + '</td>' +
-      '<td style="text-align:center;"><button onclick="editBalance(\'' + e.id + '\',\'' + escapeHtml(e.full_name) + '\',' + e.leave_vacation + ',' + e.leave_sick + ',' + e.leave_personal + ',' + e.leave_emergency + ')" class="btn btn-outline" style="padding:3px 10px;font-size:10px;">Edit</button></td>' +
+      '<td style="text-align:center;"><button data-uid="' + e.id + '" data-name="' + escapeHtml(e.full_name) + '" data-v="' + e.leave_vacation + '" data-s="' + e.leave_sick + '" data-p="' + e.leave_personal + '" data-em="' + e.leave_emergency + '" onclick="editBalance(this)" class="btn btn-outline" style="padding:3px 10px;font-size:10px;">Edit</button></td>' +
     '</tr>';
   }).join('');
 
@@ -1064,21 +1064,21 @@ app.get('/admin/dashboard', requireAdmin, (req, res) => {
       else{alert(d.message||'Error');}
     }catch(e){alert('Network error.');}
   }
-  function editBalance(id,name,v,s,p,e){
-    var html='<div id="editModal" style="position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.6);z-index:999;display:flex;align-items:center;justify-content:center;">' +
-      '<div class="card" style="max-width:400px;width:90%;margin:0;">' +
-      '<h3 style="margin-bottom:14px;">Edit Balance: '+name+'</h3>' +
-      '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">' +
-      '<div><label class="label">Vacation</label><input type="number" id="ebV" class="input" value="'+v+'"></div>' +
-      '<div><label class="label">Sick</label><input type="number" id="ebS" class="input" value="'+s+'"></div>' +
-      '<div><label class="label">Personal</label><input type="number" id="ebP" class="input" value="'+p+'"></div>' +
-      '<div><label class="label">Emergency</label><input type="number" id="ebE" class="input" value="'+e+'"></div>' +
-      '</div>' +
-      '<div style="display:flex;gap:8px;margin-top:14px;">' +
-      '<button onclick="saveBalance(\''+id+'\')" class="btn btn-success" style="flex:1;">Save</button>' +
-      '<button onclick="document.getElementById(\'editModal\').remove()" class="btn btn-outline" style="flex:1;">Cancel</button>' +
-      '</div></div></div>';
-    document.body.insertAdjacentHTML('beforeend',html);
+  function editBalance(btn){
+    var id=btn.getAttribute('data-uid'),name=btn.getAttribute('data-name');
+    var v=btn.getAttribute('data-v'),s=btn.getAttribute('data-s'),p=btn.getAttribute('data-p'),em=btn.getAttribute('data-em');
+    var old=document.getElementById('editModal');if(old)old.remove();
+    var modal=document.createElement('div');modal.id='editModal';
+    modal.style.cssText='position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.6);z-index:999;display:flex;align-items:center;justify-content:center;';
+    var inner=document.createElement('div');inner.className='card';inner.style.cssText='max-width:400px;width:90%;margin:0;';
+    inner.innerHTML='<h3 style="margin-bottom:14px;">Edit Balance: '+name+'</h3><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;"><div><label class="label">Vacation</label><input type="number" id="ebV" class="input" value="'+v+'"></div><div><label class="label">Sick</label><input type="number" id="ebS" class="input" value="'+s+'"></div><div><label class="label">Personal</label><input type="number" id="ebP" class="input" value="'+p+'"></div><div><label class="label">Emergency</label><input type="number" id="ebE" class="input" value="'+em+'"></div></div><div style="display:flex;gap:8px;margin-top:14px;" id="ebBtns"></div>';
+    modal.appendChild(inner);document.body.appendChild(modal);
+    var btns=document.getElementById('ebBtns');
+    var saveBtn=document.createElement('button');saveBtn.className='btn btn-success';saveBtn.style.flex='1';saveBtn.textContent='Save';
+    saveBtn.onclick=function(){saveBalance(id);};
+    var cancelBtn=document.createElement('button');cancelBtn.className='btn btn-outline';cancelBtn.style.flex='1';cancelBtn.textContent='Cancel';
+    cancelBtn.onclick=function(){modal.remove();};
+    btns.appendChild(saveBtn);btns.appendChild(cancelBtn);
   }
   async function saveBalance(id){
     var v=document.getElementById('ebV').value,s=document.getElementById('ebS').value,p=document.getElementById('ebP').value,e=document.getElementById('ebE').value;
